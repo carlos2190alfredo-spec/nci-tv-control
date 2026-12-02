@@ -1,0 +1,2 @@
+# Dependencias (versiones consultadas 2026-12-02)
+Kotlin 2.5.0, AGP 9.5.3, Compose BOM 2026.12.00, AndroidX (core-ktx 1.19.1, activity-compose 1.13.0, lifecycle 2.11.1), kotlinx-coroutines 1.11.0, OkHttp 5.5.1 — todas Apache-2.0 (según sus proyectos; **verificar** en cada release). Test: JUnit 4.13.2 (EPL-1.0), org.json (JSON License — solo test), mockwebserver3. Herramientas locales: Temurin JDK 17 (GPLv2+CE), Gradle 9.9.3 (Apache-2.0). Sin código de terceros copiado.

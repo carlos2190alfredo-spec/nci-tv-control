@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Los televisores LG antiguos usan ws:// (puerto 3000) y Android no permite listar rangos IP
+  en domain-config. El tráfico en claro queda restringido por código (LanGuard) a IPs de red
+  local. Los certificados autofirmados se tratan con fijación de huella por dispositivo, no
+  con confianza global. Ver SECURITY.md.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
