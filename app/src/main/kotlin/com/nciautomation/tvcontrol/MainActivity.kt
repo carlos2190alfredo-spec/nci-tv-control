@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -24,8 +25,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.nciautomation.tvcontrol.ui.MainViewModel
 import com.nciautomation.tvcontrol.ui.Screen
+import com.nciautomation.tvcontrol.ui.screens.AmbientBackground
 import com.nciautomation.tvcontrol.ui.screens.DevicesScreen
 import com.nciautomation.tvcontrol.ui.screens.RemoteScreen
+import com.nciautomation.tvcontrol.ui.screens.glass
 import com.nciautomation.tvcontrol.ui.theme.Nci
 import com.nciautomation.tvcontrol.ui.theme.NciTheme
 import kotlinx.coroutines.delay
@@ -35,14 +38,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         setContent {
             NciTheme {
                 val screen by vm.screen.collectAsState()
                 val saved by vm.saved.collectAsState()
                 val msg by vm.message.collectAsState()
                 BackHandler(enabled = screen is Screen.Remote) { vm.back() }
-                Box(Modifier.fillMaxSize().background(Nci.Oled)) {
+                AmbientBackground(Modifier.fillMaxSize()) {
                     when (val s = screen) {
                         Screen.Devices -> DevicesScreen(vm)
                         is Screen.Remote -> RemoteScreen(vm, saved.firstOrNull { it.id == s.tvId })
@@ -51,7 +57,7 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(m) { delay(3500); vm.consumeMessage() }
                         Box(
                             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp)).background(Nci.SurfaceHi)
+                                .glass(RoundedCornerShape(18.dp), strong = true)
                                 .clickable { vm.consumeMessage() }.padding(16.dp),
                         ) { Text(m, color = Nci.Pearl) }
                     }

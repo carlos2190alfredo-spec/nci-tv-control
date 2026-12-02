@@ -9,8 +9,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nciautomation.tvcontrol.core.*
@@ -26,97 +29,130 @@ fun DevicesScreen(vm: MainViewModel) {
     val uri = LocalUriHandler.current
     var renaming by remember { mutableStateOf<SavedTv?>(null) }
     var forgetting by remember { mutableStateOf<SavedTv?>(null) }
+    var manualOpen by remember { mutableStateOf(false) }
     var manualIp by remember { mutableStateOf("") }
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-            .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            NciMark(48.dp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            NciMark(60.dp, withBackground = true)
             Column {
-                Text("NCI TV Control", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Nci.Pearl)
-                Text("Every TV. One Control.", color = Nci.Ice, fontSize = 13.sp)
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, color = Nci.Pearl)) { append("NCI ") }
+                        withStyle(SpanStyle(fontWeight = FontWeight.Light, color = Nci.Ice)) { append("TV Control") }
+                    },
+                    fontSize = 28.sp, letterSpacing = 0.5.sp,
+                )
+                Text("EVERY TV. ONE CONTROL.", color = Nci.Subtle, fontSize = 10.sp, letterSpacing = 2.4.sp, fontWeight = FontWeight.Medium)
             }
         }
 
-        Text("Mis televisores", color = Nci.Subtle, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         if (saved.isEmpty()) {
-            Card { Text("Aún no has vinculado ningún televisor. Búscalo abajo y vincúlalo.", color = Nci.Subtle) }
-        }
-        saved.forEach { tv ->
-            Card(Modifier.clickable { vm.open(tv) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(tv.customName, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Nci.Pearl)
-                        Text(
-                            buildString {
-                                append(tv.brand.label); tv.model?.let { append(" · $it") }; append(" · ${tv.ip}")
-                                if (tv.isDefault) append(" · Principal")
-                            },
-                            color = Nci.Subtle, fontSize = 12.sp,
-                        )
-                        if (tv.customName != tv.originalName) Text("Nombre original: ${tv.originalName}", color = Nci.Subtle, fontSize = 11.sp)
-                    }
-                    var menu by remember { mutableStateOf(false) }
-                    Box {
-                        TextButton(onClick = { menu = true }) { Text("⋯", fontSize = 22.sp, color = Nci.Pearl) }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Renombrar") }, onClick = { menu = false; renaming = tv })
-                            DropdownMenuItem(text = { Text("Hacer principal") }, onClick = { menu = false; vm.setDefault(tv.id) })
-                            DropdownMenuItem(text = { Text("Encender por Wi-Fi") }, onClick = { menu = false; vm.wake(tv) })
-                            DropdownMenuItem(text = { Text("Olvidar vinculación") }, onClick = { menu = false; forgetting = tv })
+            GlassCard(strong = true) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Radar(size = 150.dp, active = scanning)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Encuentra tu televisor", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Nci.Pearl)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Conecta el teléfono al mismo Wi-Fi que la TV, enciéndela y vincúlala en un toque. Sin cuentas ni anuncios.",
+                        color = Nci.Subtle, fontSize = 14.sp, lineHeight = 20.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    PrimaryButton(if (scanning) "Buscando…" else "Buscar televisores", vm::scan, enabled = !scanning)
+                }
+            }
+        } else {
+            SectionTitle("Mis televisores")
+            saved.forEach { tv ->
+                val visible = found.any { it.id == tv.id || it.ip == tv.ip }
+                GlassCard(strong = true) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Tag(tv.brand.label.uppercase())
+                                if (tv.isDefault) Tag("PRINCIPAL", Nci.Warn)
+                            }
+                            Text(tv.customName, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Nci.Pearl)
+                            Text(listOfNotNull(tv.model, tv.ip).joinToString(" · "), color = Nci.Subtle, fontSize = 13.sp)
+                            if (tv.customName != tv.originalName) Text("Original: ${tv.originalName}", color = Nci.Subtle, fontSize = 11.sp)
                         }
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            Box(Modifier.size(40.dp).tap({ menu = true }), contentAlignment = Alignment.Center) { NciIconView(NciIcon.Dots, Nci.Subtle) }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Renombrar") }, onClick = { menu = false; renaming = tv })
+                                DropdownMenuItem(text = { Text("Hacer principal") }, onClick = { menu = false; vm.setDefault(tv.id) })
+                                DropdownMenuItem(text = { Text("Encender por Wi-Fi") }, onClick = { menu = false; vm.wake(tv) })
+                                DropdownMenuItem(text = { Text("Olvidar vinculación", color = Nci.Danger) }, onClick = { menu = false; forgetting = tv })
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (visible) StatusPill("En la red", Nci.Ok, pulse = true) else StatusPill("No detectada", Nci.Subtle)
+                        Spacer(Modifier.weight(1f))
+                        PrimaryButton("Controlar", { vm.open(tv) })
                     }
                 }
             }
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Cerca de ti", color = Nci.Subtle, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-            if (scanning) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Nci.Electric)
-            else TextButton(onClick = vm::scan) { Text("Buscar de nuevo", color = Nci.Electric) }
+            SectionTitle(if (saved.isEmpty()) "Detectados" else "Cerca de ti", Modifier.weight(1f))
+            if (scanning) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Nci.Electric)
+            else if (saved.isNotEmpty() || found.isNotEmpty()) Text("Buscar de nuevo", color = Nci.Sky, fontSize = 13.sp, modifier = Modifier.tap(vm::scan))
         }
         val fresh = found.filter { d -> saved.none { it.id == d.id } }
-        if (fresh.isEmpty() && !scanning) {
-            Card { Text("No se encontraron televisores nuevos. Comprueba que el teléfono y la TV estén en la misma red Wi-Fi y que la TV esté encendida.", color = Nci.Subtle) }
+        if (fresh.isEmpty() && !scanning && saved.isNotEmpty()) {
+            Text("No hay televisores nuevos. Comprueba que la TV esté encendida y en tu mismo Wi-Fi.", color = Nci.Subtle, fontSize = 13.sp)
         }
         fresh.forEach { d ->
-            Card {
+            GlassCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(d.friendlyName, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Nci.Pearl)
-                        Text("${d.brand.label} · ${d.ip}" + (d.modelName?.let { " · $it" } ?: ""), color = Nci.Subtle, fontSize = 12.sp)
-                        if (!d.supported) Text("Integración pendiente", color = Nci.Warn, fontSize = 11.sp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Tag(d.brand.label.uppercase(), if (d.supported) Nci.Ice else Nci.Warn)
+                        Text(d.friendlyName, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Nci.Pearl)
+                        Text(listOfNotNull(d.modelName, d.ip).joinToString(" · "), color = Nci.Subtle, fontSize = 12.sp)
+                        if (!d.supported) Text("Integración en camino", color = Nci.Warn, fontSize = 11.sp)
                     }
-                    PillButton("Vincular", { vm.pair(d) }, primary = true, enabled = d.supported)
+                    PrimaryButton("Vincular", { vm.pair(d) }, enabled = d.supported)
                 }
             }
         }
 
-        Text("Conexión manual (alternativa)", color = Nci.Subtle, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = manualIp, onValueChange = { manualIp = it }, singleLine = true,
-                label = { Text("IP del televisor") }, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.weight(1f),
-            )
-            PillButton("Probar", { vm.addManual(manualIp) }, enabled = manualIp.isNotBlank())
+        Column(Modifier.fillMaxWidth().glass(androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(16.dp)) {
+            Row(Modifier.fillMaxWidth().clickable { manualOpen = !manualOpen }, verticalAlignment = Alignment.CenterVertically) {
+                Text("Conexión manual por IP", Modifier.weight(1f), color = Nci.Pearl, fontSize = 14.sp)
+                NciIconView(if (manualOpen) NciIcon.ChevUp else NciIcon.ChevDown, Nci.Subtle)
+            }
+            if (manualOpen) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = manualIp, onValueChange = { manualIp = it }, singleLine = true, label = { Text("IP del televisor") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f),
+                    )
+                    GhostButton("Probar", { vm.addManual(manualIp) }, enabled = manualIp.isNotBlank())
+                }
+            }
         }
 
-        HorizontalDivider(color = Nci.Line)
-        Column(Modifier.clickable { uri.openUri("https://nciautomation.com") }) {
-            Text("Desarrollado por NCI Automation", color = Nci.Pearl, fontSize = 13.sp)
-            Text("nciautomation.com", color = Nci.Electric, fontSize = 12.sp)
-            Text("© NCI Automation. All rights reserved.", color = Nci.Subtle, fontSize = 11.sp)
+        Column(Modifier.fillMaxWidth().clickable { uri.openUri("https://nciautomation.com") }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Desarrollado por NCI Automation", color = Nci.Subtle, fontSize = 12.sp)
+            Text("nciautomation.com", color = Nci.Sky, fontSize = 12.sp)
+            Text("© NCI Automation. All rights reserved.", color = Nci.Subtle.copy(alpha = 0.6f), fontSize = 10.sp)
         }
     }
 
     renaming?.let { tv ->
         var text by remember(tv.id) { mutableStateOf(tv.customName) }
         AlertDialog(
-            onDismissRequest = { renaming = null },
+            onDismissRequest = { renaming = null }, containerColor = Nci.Surface,
             title = { Text("Nombre del televisor") },
             text = { OutlinedTextField(text, { text = it }, singleLine = true, label = { Text("Ej.: TV de la sala") }) },
             confirmButton = { TextButton({ vm.rename(tv.id, text); renaming = null }) { Text("Guardar") } },
@@ -125,11 +161,16 @@ fun DevicesScreen(vm: MainViewModel) {
     }
     forgetting?.let { tv ->
         AlertDialog(
-            onDismissRequest = { forgetting = null },
+            onDismissRequest = { forgetting = null }, containerColor = Nci.Surface,
             title = { Text("¿Olvidar ${tv.customName}?") },
             text = { Text("Se borrarán la vinculación y las credenciales de este teléfono. Para volver a usarlo tendrás que aceptar la conexión de nuevo en la TV.") },
             confirmButton = { TextButton({ vm.forget(tv.id); forgetting = null }) { Text("Olvidar", color = Nci.Danger) } },
             dismissButton = { TextButton({ forgetting = null }) { Text("Cancelar") } },
         )
     }
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text.uppercase(), modifier, color = Nci.Subtle, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
 }

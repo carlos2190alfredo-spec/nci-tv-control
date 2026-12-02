@@ -24,3 +24,6 @@ en *Opciones de desarrollador* activa **«Instalar vía USB»** (y «Depuración
 1. Probar LG real (tú + yo con logcat) → ajustar manifiesto/permisos/MAC. 2. mDNS + auto-reconexión al abrir. 3. Persistencia con Room + migraciones.
 4. Samsung (Tizen WS), Android TV Remote v2, Roku ECP (la más simple). 5. Automatizaciones/escenas. 6. Identidad visual completa (3 direcciones) y splash.
 7. Benchmarks/Baseline Profile. 8. Firma y AAB.
+
+## Rediseño visual (2026-12-02)
+Logo v2 (N de un trazo + nodo luminoso) y UI «consola de cristal ambiental» (docs/brand/BRAND.md). Revisada en **emulador contra una TV LG simulada** (`scripts/fake_lg_tv.py`, capturas en docs/screenshots/): descubrimiento manual, vinculación, control, apps, touchpad. No probada aún en el teléfono real ni con una LG real.

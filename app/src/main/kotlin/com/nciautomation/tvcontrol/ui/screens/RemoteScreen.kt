@@ -1,12 +1,13 @@
 package com.nciautomation.tvcontrol.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -14,6 +15,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -29,27 +33,22 @@ fun RemoteScreen(vm: MainViewModel, tv: SavedTv?) {
     var tab by remember { mutableIntStateOf(0) }
 
     Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = vm::back) { Text("‹", fontSize = 28.sp, color = Nci.Pearl) }
-                Column(Modifier.weight(1f)) {
-                    Text(tv?.customName ?: "Televisor", fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = Nci.Pearl)
-                    val (label, color) = when (conn) {
-                        ConnectionState.Connected -> "Conectado" to Nci.Ok
-                        ConnectionState.Connecting -> "Conectando…" to Nci.Warn
-                        ConnectionState.PairingRequired -> "Vinculación requerida" to Nci.Warn
-                        ConnectionState.Disconnected -> "Desconectado" to Nci.Subtle
-                        is ConnectionState.Failed -> "Sin conexión" to Nci.Danger
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconKey(NciIcon.ChevLeft, vm::back, size = 46.dp, description = "Volver")
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(tv?.customName ?: "Televisor", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Nci.Pearl, maxLines = 1)
+                    when (conn) {
+                        ConnectionState.Connected -> StatusPill("Conectado", Nci.Ok)
+                        ConnectionState.Connecting -> StatusPill("Conectando", Nci.Warn, pulse = true)
+                        ConnectionState.PairingRequired -> StatusPill("Vinculación requerida", Nci.Warn, pulse = true)
+                        ConnectionState.Disconnected -> StatusPill("Desconectado", Nci.Subtle)
+                        is ConnectionState.Failed -> StatusPill("Sin conexión", Nci.Danger)
                     }
-                    Text(label, color = color, fontSize = 12.sp)
                 }
-                KeyButton("⏻", vm::powerOff, tint = Nci.Danger, size = 48.dp, description = "Apagar televisor")
+                IconKey(NciIcon.Power, vm::powerOff, size = 46.dp, tint = Nci.Danger, description = "Apagar televisor")
             }
-            TabRow(selectedTabIndex = tab, containerColor = Nci.Oled, contentColor = Nci.Electric) {
-                listOf("Control", "Touchpad", "Apps", "Más").forEachIndexed { i, t ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
-                }
-            }
+            SegmentedTabs(listOf("Control", "Touchpad", "Apps", "Más"), tab, { tab = it }, Modifier.padding(horizontal = 16.dp))
             Box(Modifier.weight(1f)) {
                 when (tab) {
                     0 -> ControlTab(vm)
@@ -65,29 +64,31 @@ fun RemoteScreen(vm: MainViewModel, tv: SavedTv?) {
 
 @Composable
 private fun ConnectionOverlay(conn: ConnectionState, tv: SavedTv?, vm: MainViewModel) {
-    Box(Modifier.fillMaxSize().background(Nci.Oled.copy(alpha = 0.94f)).clickable(enabled = false) {}, contentAlignment = Alignment.Center) {
-        Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            when (conn) {
-                is ConnectionState.Failed -> {
-                    Text("No se pudo conectar", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Nci.Pearl)
-                    Text(conn.reason, color = Nci.Subtle)
-                    Text("Comprueba que la TV esté encendida y en la misma red Wi-Fi. Si estaba apagada, usa «Encender por Wi-Fi» en el menú del televisor.", color = Nci.Subtle, fontSize = 13.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PillButton("Reintentar", vm::retry, primary = true)
-                        PillButton("Volver", vm::back)
+    Box(Modifier.fillMaxSize().background(Nci.Oled.copy(alpha = 0.92f)).clickable(enabled = false) {}, contentAlignment = Alignment.Center) {
+        GlassCard(Modifier.padding(24.dp), strong = true) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when (conn) {
+                    is ConnectionState.Failed -> {
+                        Text("No se pudo conectar", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Nci.Pearl)
+                        Text(conn.reason, color = Nci.Danger, fontSize = 13.sp)
+                        Text("Comprueba que la TV esté encendida y en la misma red Wi-Fi.", color = Nci.Subtle, fontSize = 13.sp, lineHeight = 19.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PrimaryButton("Reintentar", vm::retry)
+                            GhostButton("Volver", vm::back)
+                        }
+                        tv?.let { GhostButton("Encender por Wi-Fi", { vm.wake(it) }) }
                     }
-                    tv?.let { PillButton("Encender por Wi-Fi", { vm.wake(it) }) }
-                }
-                ConnectionState.PairingRequired -> {
-                    CircularProgressIndicator(color = Nci.Electric)
-                    Text("Acepta la conexión en tu televisor", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Nci.Pearl)
-                    Text("Aparecerá un aviso en la pantalla de la TV. Selecciona «Sí» con el control original.", color = Nci.Subtle)
-                    PillButton("Cancelar", vm::back)
-                }
-                else -> {
-                    CircularProgressIndicator(color = Nci.Electric)
-                    Text("Conectando…", fontSize = 18.sp, color = Nci.Pearl)
-                    PillButton("Cancelar", vm::back)
+                    ConnectionState.PairingRequired -> {
+                        Radar(size = 130.dp)
+                        Text("Acepta en tu televisor", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Nci.Pearl)
+                        Text("Verás un aviso en la pantalla de la TV. Elige «Sí» con el control original.", color = Nci.Subtle, fontSize = 14.sp, lineHeight = 20.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        GhostButton("Cancelar", vm::back)
+                    }
+                    else -> {
+                        Radar(size = 130.dp)
+                        Text("Conectando…", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Nci.Pearl)
+                        GhostButton("Cancelar", vm::back)
+                    }
                 }
             }
         }
@@ -97,95 +98,123 @@ private fun ConnectionOverlay(conn: ConnectionState, tv: SavedTv?, vm: MainViewM
 @Composable
 private fun ControlTab(vm: MainViewModel) {
     val volume by vm.volume.collectAsState()
+    var numpad by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                KeyButton("+", vm::volumeUp, size = 60.dp, description = "Subir volumen")
-                Text(volume?.let { if (it.second) "Mute" else "${it.first}" } ?: "VOL", color = Nci.Subtle, fontSize = 12.sp)
-                KeyButton("−", vm::volumeDown, size = 60.dp, description = "Bajar volumen")
-            }
-            DPad(onKey = vm::key, size = 220.dp)
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                KeyButton("▲", vm::channelUp, size = 60.dp, description = "Canal siguiente")
-                Text("CH", color = Nci.Subtle, fontSize = 12.sp)
-                KeyButton("▼", vm::channelDown, size = 60.dp, description = "Canal anterior")
-            }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Rocker("VOL", volume?.let { if (it.second) "×" else "${it.first}" } ?: "–", vm::volumeUp, vm::volumeDown, "Subir volumen", "Bajar volumen")
+            DPad(onKey = vm::key, modifier = Modifier.weight(1f))
+            Rocker("CH", "", vm::channelUp, vm::channelDown, "Canal siguiente", "Canal anterior")
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            KeyButton("⌂", { vm.key(RemoteKey.HOME) }, description = "Inicio")
-            KeyButton("↩", { vm.key(RemoteKey.BACK) }, description = "Atrás")
-            KeyButton("☰", { vm.key(RemoteKey.MENU) }, description = "Menú")
-            KeyButton("i", { vm.key(RemoteKey.INFO) }, description = "Información")
-            KeyButton("🔇", { vm.setMute(!(volume?.second ?: false)) }, description = "Silencio")
+            IconKey(NciIcon.Back, { vm.key(RemoteKey.BACK) }, description = "Atrás")
+            IconKey(NciIcon.Home, { vm.key(RemoteKey.HOME) }, description = "Inicio", accent = true)
+            IconKey(NciIcon.Menu, { vm.key(RemoteKey.MENU) }, description = "Menú")
+            IconKey(NciIcon.Info, { vm.key(RemoteKey.INFO) }, description = "Información")
+            IconKey(if (volume?.second == true) NciIcon.Mute else NciIcon.Volume, { vm.setMute(!(volume?.second ?: false)) }, description = "Silencio")
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            KeyButton("⏪", { vm.media(MediaAction.REWIND) }, size = 52.dp, description = "Retroceder")
-            KeyButton("▶", { vm.media(MediaAction.PLAY) }, size = 52.dp, description = "Reproducir")
-            KeyButton("⏸", { vm.media(MediaAction.PAUSE) }, size = 52.dp, description = "Pausar")
-            KeyButton("⏹", { vm.media(MediaAction.STOP) }, size = 52.dp, description = "Detener")
-            KeyButton("⏩", { vm.media(MediaAction.FAST_FORWARD) }, size = 52.dp, description = "Adelantar")
+        Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(50)).padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            listOf(
+                Triple(NciIcon.Rewind, MediaAction.REWIND, "Retroceder"), Triple(NciIcon.Play, MediaAction.PLAY, "Reproducir"),
+                Triple(NciIcon.Pause, MediaAction.PAUSE, "Pausar"), Triple(NciIcon.Stop, MediaAction.STOP, "Detener"),
+                Triple(NciIcon.Forward, MediaAction.FAST_FORWARD, "Adelantar"),
+            ).forEach { (i, a, d) ->
+                Box(Modifier.size(52.dp).tap({ vm.media(a) }), contentAlignment = Alignment.Center) { NciIconView(i, Nci.Pearl, size = 24.dp) }
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             listOf(RemoteKey.RED to Nci.Danger, RemoteKey.GREEN to Nci.Ok, RemoteKey.YELLOW to Nci.Warn, RemoteKey.BLUE to Nci.Electric).forEach { (k, c) ->
-                KeyButton("", { vm.key(k) }, size = 40.dp, fill = c, description = "Botón ${k.name.lowercase()}")
+                Box(Modifier.width(64.dp).height(14.dp).tap({ vm.key(k) }).clip(RoundedCornerShape(50)).background(Brush.horizontalGradient(listOf(c.copy(alpha = 0.55f), c))))
             }
         }
-        val rows = listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9))
-        rows.forEach { r ->
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                r.forEach { n -> KeyButton("$n", { vm.key(RemoteKey.valueOf("D$n")) }, size = 52.dp) }
+        GhostButton(if (numpad) "Ocultar teclado numérico" else "Teclado numérico", { numpad = !numpad })
+        if (numpad) {
+            GlassCard {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9)).forEach { r ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { r.forEach { n -> NumKey(n, vm) } }
+                    }
+                    NumKey(0, vm)
+                }
             }
         }
-        KeyButton("0", { vm.key(RemoteKey.D0) }, size = 52.dp)
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun NumKey(n: Int, vm: MainViewModel) {
+    Box(Modifier.size(58.dp).tap({ vm.key(RemoteKey.valueOf("D$n")) }).glass(CircleShape), contentAlignment = Alignment.Center) {
+        Text("$n", color = Nci.Pearl, fontSize = 22.sp, fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable
 private fun TouchpadTab(vm: MainViewModel) {
     var sens by remember { mutableFloatStateOf(1.6f) }
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var touch by remember { mutableStateOf<Offset?>(null) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
-            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp)).background(Nci.Surface)
-                .border(1.dp, Nci.Line, RoundedCornerShape(24.dp))
+            Modifier.fillMaxWidth().weight(1f).glass(RoundedCornerShape(30.dp), strong = true)
                 .pointerInput(sens) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
+                    detectDragGestures(onDragEnd = { touch = null }, onDragCancel = { touch = null }) { change, drag ->
+                        change.consume(); touch = change.position
                         vm.movePointer((drag.x * sens).roundToInt(), (drag.y * sens).roundToInt())
                     }
                 }
                 .pointerInput(Unit) { detectTapGestures(onTap = { vm.click() }, onDoubleTap = { vm.click(); vm.click() }) },
             contentAlignment = Alignment.Center,
-        ) { Text("Desliza para mover · toca para hacer clic", color = Nci.Subtle) }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PillButton("Clic", vm::click, Modifier.weight(1f), primary = true)
-            PillButton("Scroll ▲", { vm.scroll(-40) }, Modifier.weight(1f))
-            PillButton("Scroll ▼", { vm.scroll(40) }, Modifier.weight(1f))
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val step = 28.dp.toPx()
+                var x = step / 2
+                while (x < size.width) { var y = step / 2; while (y < size.height) { drawCircle(Color.White.copy(alpha = 0.07f), 1.6f, Offset(x, y)); y += step }; x += step }
+                touch?.let {
+                    drawCircle(Brush.radialGradient(listOf(Nci.Electric.copy(alpha = 0.55f), Color.Transparent), it, 90.dp.toPx()), 90.dp.toPx(), it)
+                    drawCircle(Nci.Ice, 6.dp.toPx(), it)
+                }
+            }
+            Text("Desliza para mover  ·  toca para elegir", color = Nci.Subtle, fontSize = 13.sp)
         }
-        Text("Sensibilidad", color = Nci.Subtle, fontSize = 12.sp)
-        Slider(value = sens, onValueChange = { sens = it }, valueRange = 0.6f..3.5f)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            PrimaryButton("Clic", vm::click, Modifier.weight(1f))
+            GhostButton("Arriba", { vm.scroll(-40) }, Modifier.weight(1f))
+            GhostButton("Abajo", { vm.scroll(40) }, Modifier.weight(1f))
+        }
+        Text("SENSIBILIDAD", color = Nci.Subtle, fontSize = 10.sp, letterSpacing = 2.sp)
+        Slider(
+            value = sens, onValueChange = { sens = it }, valueRange = 0.6f..3.5f,
+            colors = SliderDefaults.colors(thumbColor = Nci.Ice, activeTrackColor = Nci.Electric, inactiveTrackColor = Nci.Line),
+        )
+        Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
 private fun AppsTab(vm: MainViewModel) {
     val apps by vm.apps.collectAsState()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (apps.isEmpty()) Text("La TV no ha informado aplicaciones (aún o sin permiso).", color = Nci.Subtle)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (apps.isEmpty()) GlassCard { Text("La TV aún no ha informado sus aplicaciones.", color = Nci.Subtle) }
         apps.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { a ->
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(Nci.Surface)
-                            .border(1.dp, Nci.Line, RoundedCornerShape(16.dp)).clickable { vm.launch(a) }.padding(12.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) { Text(a.title, color = Nci.Pearl, maxLines = 2) }
+                    val hue = (a.title.hashCode().toUInt() % 360u).toFloat()
+                    Row(
+                        Modifier.weight(1f).heightIn(min = 64.dp).tap({ vm.launch(a) }).glass(RoundedCornerShape(20.dp)).padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(Modifier.size(36.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color.hsv(hue, 0.55f, 0.95f), Color.hsv((hue + 40f) % 360f, 0.7f, 0.6f)))), contentAlignment = Alignment.Center) {
+                            Text(a.title.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                        Text(a.title, color = Nci.Pearl, maxLines = 2, fontSize = 14.sp)
+                    }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -195,51 +224,59 @@ private fun MoreTab(vm: MainViewModel, tv: SavedTv?) {
     val caps by vm.caps.collectAsState()
     val info by vm.info.collectAsState()
     var text by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Card {
-            Text("Teclado", color = Nci.Subtle, fontSize = 13.sp)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        GlassCard {
+            SectionTitle("Teclado")
             OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Texto para la TV") })
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Enviar", { vm.sendText(text); text = "" }, primary = true, enabled = text.isNotEmpty())
-                PillButton("⌫", vm::deleteChar)
-                PillButton("Enter", vm::enter)
+                PrimaryButton("Enviar", { vm.sendText(text); text = "" }, enabled = text.isNotEmpty())
+                GhostButton("⌫", vm::deleteChar)
+                GhostButton("Enter", vm::enter)
             }
         }
-        if (inputs.isNotEmpty()) Card {
-            Text("Entradas", color = Nci.Subtle, fontSize = 13.sp)
+        if (inputs.isNotEmpty()) GlassCard {
+            SectionTitle("Entradas")
             inputs.forEach { i ->
-                Row(Modifier.fillMaxWidth().clickable { vm.setInput(i) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { vm.setInput(i) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(i.label, Modifier.weight(1f), color = Nci.Pearl)
-                    Text(if (i.connected) "Conectada" else "Sin señal", color = if (i.connected) Nci.Ok else Nci.Subtle, fontSize = 12.sp)
+                    if (i.connected) StatusPill("Con señal", Nci.Ok) else Text("Sin señal", color = Nci.Subtle, fontSize = 12.sp)
                 }
             }
         }
-        Card {
-            Text("Información", color = Nci.Subtle, fontSize = 13.sp)
-            Text("Modelo: ${info?.modelName ?: tv?.model ?: "desconocido"}", color = Nci.Pearl)
-            Text("Sistema: ${info?.productName ?: "desconocido"}", color = Nci.Pearl)
-            Text("Firmware: ${info?.firmware ?: "desconocido"}", color = Nci.Pearl)
-            Text("MAC: ${info?.mac ?: tv?.mac ?: "desconocida"}", color = Nci.Pearl)
-            Spacer(Modifier.height(8.dp))
-            PillButton("Mostrar aviso en la TV", { vm.toast("NCI TV Control conectado") })
+        GlassCard {
+            SectionTitle("Información")
+            Spacer(Modifier.height(6.dp))
+            listOf(
+                "Modelo" to (info?.modelName ?: tv?.model), "Sistema" to info?.productName,
+                "Firmware" to info?.firmware, "MAC" to (info?.mac ?: tv?.mac),
+            ).forEach { (k, v) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Text(k, Modifier.weight(1f), color = Nci.Subtle, fontSize = 13.sp)
+                    Text(v ?: "desconocido", color = Nci.Pearl, fontSize = 13.sp)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            GhostButton("Mostrar aviso en la TV", { vm.toast("NCI TV Control conectado") })
         }
-        Card {
-            Text("Capacidades (estado real)", color = Nci.Subtle, fontSize = 13.sp)
+        GlassCard {
+            SectionTitle("Capacidades · estado real")
+            Spacer(Modifier.height(6.dp))
             caps.values.sortedBy { it.category }.forEach { c ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                val col = when (c.state) {
+                    CapabilityState.VERIFIED_DIRECT -> Nci.Ok
+                    CapabilityState.COMPATIBLE_PENDING_TEST -> Nci.Warn
+                    else -> Nci.Danger
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(c.name, color = Nci.Pearl, fontSize = 14.sp)
                         Text(c.category, color = Nci.Subtle, fontSize = 11.sp)
                     }
-                    val col = when (c.state) {
-                        CapabilityState.VERIFIED_DIRECT -> Nci.Ok
-                        CapabilityState.COMPATIBLE_PENDING_TEST -> Nci.Warn
-                        else -> Nci.Danger
-                    }
-                    Text(c.state.label, color = col, fontSize = 11.sp)
+                    StatusPill(c.state.label.substringBefore(",").substringBefore(" ·"), col)
                 }
             }
         }
+        Spacer(Modifier.height(12.dp))
     }
 }

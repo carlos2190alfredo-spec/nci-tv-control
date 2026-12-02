@@ -1,23 +1,29 @@
 package com.nciautomation.tvcontrol.ui.screens
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -34,94 +40,194 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 
+/** Fondo ambiental: negro OLED con dos resplandores suaves (sin blur: barato en GPU). */
 @Composable
-fun KeyButton(
-    label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
-    size: Dp = 56.dp, tint: Color = Nci.Pearl, fill: Color = Nci.SurfaceHi, description: String = label,
-) {
-    val haptic = LocalHapticFeedback.current
+fun AmbientBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     Box(
-        modifier
-            .size(size).clip(CircleShape).background(fill).border(1.dp, Nci.Line, CircleShape)
-            .semantics { contentDescription = description }
-            .clickable { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick() },
-        contentAlignment = Alignment.Center,
-    ) { Text(label, color = tint, fontSize = 18.sp, fontWeight = FontWeight.Medium) }
-}
-
-@Composable
-fun PillButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false, enabled: Boolean = true) {
-    val haptic = LocalHapticFeedback.current
-    Box(
-        modifier
-            .heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-            .background(if (!enabled) Nci.Surface else if (primary) Nci.Electric else Nci.SurfaceHi)
-            .border(1.dp, if (primary && enabled) Nci.Electric else Nci.Line, RoundedCornerShape(24.dp))
-            .clickable(enabled = enabled) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick() }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text(label, color = if (enabled) Color.White else Nci.Subtle, fontWeight = FontWeight.Medium) }
-}
-
-@Composable
-fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Nci.Surface)
-            .border(1.dp, Nci.Line, RoundedCornerShape(20.dp)).padding(16.dp),
+        modifier.background(Nci.Oled).drawBehind {
+            drawRect(Brush.radialGradient(listOf(Nci.Electric.copy(alpha = 0.26f), Color.Transparent), Offset(0f, 0f), size.width * 0.95f))
+            drawRect(Brush.radialGradient(listOf(Nci.Aurora.copy(alpha = 0.16f), Color.Transparent), Offset(size.width, size.height * 0.88f), size.width * 0.85f))
+        },
         content = content,
     )
 }
 
+fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = false): Modifier = this
+    .clip(shape)
+    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (strong) 0.13f else 0.075f), Color.White.copy(alpha = 0.025f))))
+    .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.04f), Nci.Electric.copy(alpha = 0.28f))), shape)
+
+/** Pulsación con rebote elástico y respuesta háptica. */
+@Composable
+fun Modifier.tap(onClick: () -> Unit, enabled: Boolean = true): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.93f else 1f, spring(dampingRatio = 0.55f, stiffness = 600f), label = "press")
+    val haptic = LocalHapticFeedback.current
+    return this.graphicsLayer { scaleX = scale; scaleY = scale }
+        .clickable(interactionSource = src, indication = null, enabled = enabled) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick()
+        }
+}
+
+@Composable
+fun GlassCard(modifier: Modifier = Modifier, strong: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().glass(RoundedCornerShape(26.dp), strong).padding(18.dp), content = content)
+}
+
+@Composable
+fun IconKey(
+    icon: NciIcon, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 56.dp,
+    tint: Color = Nci.Pearl, accent: Boolean = false, description: String,
+) {
+    Box(
+        modifier.size(size).tap(onClick)
+            .then(if (accent) Modifier.clip(CircleShape).background(Nci.Accent) else Modifier.glass(CircleShape))
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) { NciIconView(icon, if (accent) Color.White else tint, size = size * 0.42f) }
+}
+
+@Composable
+fun PrimaryButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Box(
+        modifier.heightIn(min = 48.dp).tap(onClick, enabled).clip(RoundedCornerShape(24.dp))
+            .background(if (enabled) Nci.Accent else Brush.linearGradient(listOf(Nci.SurfaceHi, Nci.SurfaceHi)))
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = if (enabled) Color.White else Nci.Subtle, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+}
+
+@Composable
+fun GhostButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, tint: Color = Nci.Pearl) {
+    Box(
+        modifier.heightIn(min = 48.dp).tap(onClick, enabled).glass(RoundedCornerShape(24.dp)).padding(horizontal = 22.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = if (enabled) tint else Nci.Subtle, fontWeight = FontWeight.Medium, fontSize = 15.sp) }
+}
+
+@Composable
+fun StatusPill(text: String, color: Color, pulse: Boolean = false, modifier: Modifier = Modifier) {
+    val t = rememberInfiniteTransition(label = "pill")
+    val a by t.animateFloat(1f, if (pulse) 0.35f else 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
+    Row(
+        modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(color.copy(alpha = a)))
+        Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp)
+    }
+}
+
+@Composable
+fun Tag(text: String, color: Color = Nci.Ice, modifier: Modifier = Modifier) {
+    Text(
+        text, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
+        modifier = modifier.clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = 0.10f)).padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+/** Radar: anillos que se expanden desde el centro mientras se busca. */
+@Composable
+fun Radar(modifier: Modifier = Modifier, size: Dp = 120.dp, active: Boolean = true) {
+    val t = rememberInfiniteTransition(label = "radar")
+    val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "ph")
+    Canvas(modifier.size(size)) {
+        val r = this.size.minDimension / 2f
+        drawCircle(Nci.Electric.copy(alpha = 0.12f), r * 0.28f)
+        drawCircle(Brush.linearGradient(listOf(Nci.Ice, Nci.Electric)), r * 0.17f)
+        if (active) for (k in 0..2) {
+            val f = (phase + k / 3f) % 1f
+            drawCircle(Nci.Electric.copy(alpha = (1f - f) * 0.55f), r * (0.2f + 0.8f * f), style = Stroke(2.5f))
+        } else {
+            drawCircle(Nci.Line, r * 0.6f, style = Stroke(2f)); drawCircle(Nci.Line, r * 0.95f, style = Stroke(2f))
+        }
+    }
+}
+
+@Composable
+fun SegmentedTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth().glass(RoundedCornerShape(50)).padding(4.dp)) {
+        val w = maxWidth / options.size
+        val x by animateDpAsState(w * selected, spring(dampingRatio = 0.8f, stiffness = 500f), label = "tab")
+        Box(Modifier.offset(x = x).width(w).height(40.dp).clip(RoundedCornerShape(50)).background(Nci.Accent))
+        Row {
+            options.forEachIndexed { i, label ->
+                Box(Modifier.width(w).height(40.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(i) }, contentAlignment = Alignment.Center) {
+                    Text(label, color = if (i == selected) Color.White else Nci.Subtle, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+/** Balancín vertical (volumen / canales): una sola cápsula con + arriba y − abajo. */
+@Composable
+fun Rocker(label: String, value: String, onUp: () -> Unit, onDown: () -> Unit, upDesc: String, downDesc: String, modifier: Modifier = Modifier) {
+    Column(modifier.width(68.dp).height(204.dp).glass(RoundedCornerShape(34.dp), strong = true), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f).fillMaxWidth().tap(onUp).semantics { contentDescription = upDesc }, contentAlignment = Alignment.Center) { NciIconView(NciIcon.Plus, Nci.Pearl, size = 26.dp) }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, color = Nci.Ice, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(label, color = Nci.Subtle, fontSize = 10.sp, letterSpacing = 1.sp)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().tap(onDown).semantics { contentDescription = downDesc }, contentAlignment = Alignment.Center) { NciIconView(NciIcon.Minus, Nci.Pearl, size = 26.dp) }
+    }
+}
+
 /**
- * Cruceta circular: arriba/abajo/izquierda/derecha con repetición al mantener pulsado
- * y OK en el centro. Las zonas se calculan por ángulo para que sea cómoda con una mano.
+ * Cruceta circular con resalte del sector pulsado, OK central luminoso y repetición al mantener.
  */
 @Composable
-fun DPad(onKey: (RemoteKey) -> Unit, modifier: Modifier = Modifier, size: Dp = 230.dp) {
+fun DPad(onKey: (RemoteKey) -> Unit, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+    var pressed by remember { mutableStateOf<RemoteKey?>(null) }
+    BoxWithConstraints(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2f
             val c = center
-            val r = this.size.minDimension / 2f
-            drawCircle(Nci.Surface, r)
-            drawCircle(Nci.Line, r, style = Stroke(2f))
-            drawCircle(Nci.SurfaceHi, r * 0.36f)
-            drawCircle(Nci.Electric, r * 0.36f, style = Stroke(3f))
-            val a = r * 0.12f
-            fun tri(dx: Float, dy: Float) {
-                val px = c.x + dx * r * 0.68f; val py = c.y + dy * r * 0.68f
-                val path = Path().apply {
-                    moveTo(px + dx * a, py + dy * a)
-                    lineTo(px - dy * a - dx * a, py + dx * a - dy * a)
-                    lineTo(px + dy * a - dx * a, py - dx * a - dy * a)
-                    close()
-                }
-                drawPath(path, Nci.Ice)
+            drawCircle(Brush.verticalGradient(listOf(Color.White.copy(0.10f), Color.White.copy(0.02f))), r)
+            drawCircle(Brush.linearGradient(listOf(Color.White.copy(0.30f), Color.White.copy(0.03f), Nci.Electric.copy(0.4f))), r - 1f, style = Stroke(2f))
+            val sector = when (pressed) {
+                RemoteKey.RIGHT -> -45f; RemoteKey.DOWN -> 45f; RemoteKey.LEFT -> 135f; RemoteKey.UP -> 225f; else -> null
             }
-            tri(0f, -1f); tri(0f, 1f); tri(-1f, 0f); tri(1f, 0f)
+            if (sector != null) drawArc(Brush.radialGradient(listOf(Nci.Electric.copy(0.55f), Nci.Electric.copy(0.08f)), c, r), sector, 90f, true, Offset(0f, 0f), Size(size.width, size.height))
+            drawCircle(Nci.Oled, r * 0.40f)
+            val dirs = listOf(RemoteKey.UP to Offset(0f, -1f), RemoteKey.DOWN to Offset(0f, 1f), RemoteKey.LEFT to Offset(-1f, 0f), RemoteKey.RIGHT to Offset(1f, 0f))
+            for ((k, d) in dirs) {
+                val col = if (pressed == k) Color.White else Nci.Ice.copy(alpha = 0.85f)
+                val a = r * 0.09f
+                val pc = Offset(c.x + d.x * r * 0.70f, c.y + d.y * r * 0.70f)
+                val px = -d.y; val py = d.x
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(pc.x - d.x * a * 0.8f + px * a * 1.5f, pc.y - d.y * a * 0.8f + py * a * 1.5f)
+                    lineTo(pc.x + d.x * a * 1.2f, pc.y + d.y * a * 1.2f)
+                    lineTo(pc.x - d.x * a * 0.8f - px * a * 1.5f, pc.y - d.y * a * 0.8f - py * a * 1.5f)
+                }
+                drawPath(path, col, style = Stroke(width = r * 0.045f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+            val okPressed = pressed == RemoteKey.OK
+            drawCircle(Brush.radialGradient(listOf(if (okPressed) Nci.Ice else Nci.Sky, Nci.Electric), c, r * 0.36f), r * 0.34f)
+            drawCircle(Color.White.copy(alpha = 0.35f), r * 0.34f, style = Stroke(1.5f))
         }
         Box(
             Modifier.fillMaxSize().semantics { contentDescription = "Cruceta de navegación" }.pointerInput(Unit) {
-                val w = this.size.width.toFloat()
-                val h = this.size.height.toFloat()
+                val w = this.size.width.toFloat(); val h = this.size.height.toFloat()
                 detectTapGestures(onPress = { o ->
                     val key = zone(o, Offset(w / 2f, h / 2f), w / 2f)
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onKey(key)
-                    if (key != RemoteKey.OK) {
-                        val rep = scope.launch { delay(450); while (true) { onKey(key); delay(110) } }
-                        tryAwaitRelease(); rep.cancel()
-                    }
+                    pressed = key; onKey(key)
+                    val rep = if (key != RemoteKey.OK) scope.launch { delay(450); while (true) { onKey(key); delay(110) } } else null
+                    tryAwaitRelease(); rep?.cancel(); pressed = null
                 })
             },
         )
-        Text("OK", color = Nci.Pearl, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text("OK", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = 1.sp)
     }
 }
 
 private fun zone(p: Offset, c: Offset, r: Float): RemoteKey {
     val dx = p.x - c.x; val dy = p.y - c.y
-    if (hypot(dx, dy) < r * 0.36f) return RemoteKey.OK
+    if (hypot(dx, dy) < r * 0.40f) return RemoteKey.OK
     return if (abs(dx) > abs(dy)) { if (dx > 0) RemoteKey.RIGHT else RemoteKey.LEFT } else { if (dy > 0) RemoteKey.DOWN else RemoteKey.UP }
 }
