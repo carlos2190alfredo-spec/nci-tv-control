@@ -5,6 +5,7 @@ import com.nciautomation.tvcontrol.core.TvBrand
 import com.nciautomation.tvcontrol.discovery.BrandDetector
 import com.nciautomation.tvcontrol.discovery.SsdpParser
 import com.nciautomation.tvcontrol.discovery.UpnpDescription
+import com.nciautomation.tvcontrol.integration.lg.LgIcons
 import com.nciautomation.tvcontrol.integration.lg.SsapCodec
 import com.nciautomation.tvcontrol.integration.lg.WakeOnLan
 import org.json.JSONObject
@@ -70,5 +71,16 @@ class ProtocolTests {
         assertEquals(0xFF.toByte(), p[0])
         assertEquals(0xAA.toByte(), p[6]); assertEquals(0xFF.toByte(), p[101])
         assertNull(WakeOnLan.parseMac("no-mac"))
+    }
+
+    @Test fun lgIcons_onlyAcceptsTvHost() {
+        assertEquals("http://192.168.1.20:3000/resources/a.png", LgIcons.resolve("192.168.1.20", "/resources/a.png"))
+        assertEquals("http://192.168.1.20:3000/x.png", LgIcons.resolve("192.168.1.20", "http://192.168.1.20:3000/x.png"))
+        assertNull(LgIcons.resolve("192.168.1.20", "http://evil.example.com/x.png"))
+        assertNull(LgIcons.resolve("192.168.1.20", "http://192.168.1.99/x.png"))
+        assertNull(LgIcons.resolve("192.168.1.20", "//evil.com/x.png"))
+        assertNull(LgIcons.resolve("192.168.1.20", "file:///usr/palm/a.png"))
+        assertNull(LgIcons.resolve("192.168.1.20", ""))
+        assertNull(LgIcons.resolve("192.168.1.20", null))
     }
 }

@@ -99,10 +99,14 @@ private fun ConnectionOverlay(conn: ConnectionState, tv: SavedTv?, vm: MainViewM
 private fun ControlTab(vm: MainViewModel) {
     val volume by vm.volume.collectAsState()
     var numpad by remember { mutableStateOf(false) }
+    val apps by vm.apps.collectAsState()
+    val favs by vm.favorites.collectAsState()
+    val active by vm.foreground.collectAsState()
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
+        FavoritesStrip(favs.mapNotNull { id -> apps.firstOrNull { it.id == id } }, active, vm)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Rocker("VOL", volume?.let { if (it.second) "×" else "${it.first}" } ?: "–", vm::volumeUp, vm::volumeDown, "Subir volumen", "Bajar volumen")
             DPad(onKey = vm::key, modifier = Modifier.weight(1f))
@@ -195,26 +199,36 @@ private fun TouchpadTab(vm: MainViewModel) {
 @Composable
 private fun AppsTab(vm: MainViewModel) {
     val apps by vm.apps.collectAsState()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (apps.isEmpty()) GlassCard { Text("La TV aún no ha informado sus aplicaciones.", color = Nci.Subtle) }
-        apps.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { a ->
-                    val hue = (a.title.hashCode().toUInt() % 360u).toFloat()
-                    Row(
-                        Modifier.weight(1f).heightIn(min = 64.dp).tap({ vm.launch(a) }).glass(RoundedCornerShape(20.dp)).padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Box(Modifier.size(36.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color.hsv(hue, 0.55f, 0.95f), Color.hsv((hue + 40f) % 360f, 0.7f, 0.6f)))), contentAlignment = Alignment.Center) {
-                            Text(a.title.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-                        Text(a.title, color = Nci.Pearl, maxLines = 2, fontSize = 14.sp)
-                    }
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+    val favs by vm.favorites.collectAsState()
+    val active by vm.foreground.collectAsState()
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { while (true) { vm.refreshForeground(); kotlinx.coroutines.delay(5000) } }
+    val filtered = apps.filter { it.title.contains(query, ignoreCase = true) }
+    val favApps = favs.mapNotNull { id -> filtered.firstOrNull { it.id == id } }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (apps.isEmpty()) {
+            GlassCard { Text("La TV aún no ha informado sus aplicaciones.", color = Nci.Subtle) }
+        } else {
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Buscar entre ${apps.size} apps") })
+            if (favApps.isNotEmpty()) {
+                SectionTitle("Favoritas")
+                AppGrid(favApps, vm, active, favs)
             }
+            SectionTitle("Todas · ${filtered.size}")
+            AppGrid(filtered, vm, active, favs)
+            Text("Mantén pulsada una app para fijarla como acceso directo.", color = Nci.Subtle, fontSize = 12.sp)
         }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun AppGrid(list: List<TvApp>, vm: MainViewModel, active: String?, favs: List<String>) {
+    list.chunked(4).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            row.forEach { a -> AppTile(a, vm, active == a.id, a.id in favs, Modifier.weight(1f)) }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
     }
 }
 

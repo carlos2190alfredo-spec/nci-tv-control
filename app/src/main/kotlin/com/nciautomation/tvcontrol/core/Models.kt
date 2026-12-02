@@ -77,7 +77,7 @@ data class Capability(
     val lastVerifiedMs: Long? = null,
 )
 
-data class TvApp(val id: String, val title: String)
+data class TvApp(val id: String, val title: String, val iconUrl: String? = null)
 data class TvInput(val id: String, val label: String, val connected: Boolean)
 
 data class TvInfo(
@@ -119,6 +119,7 @@ interface TvAdapter {
 
     suspend fun listApps(): Result<List<TvApp>>
     suspend fun launchApp(id: String): Result<Unit>
+    suspend fun foregroundApp(): Result<String?>
     suspend fun listInputs(): Result<List<TvInput>>
     suspend fun setInput(id: String): Result<Unit>
 

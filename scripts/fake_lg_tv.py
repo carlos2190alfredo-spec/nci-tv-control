@@ -1,10 +1,27 @@
 #!/usr/bin/env python3
 """TV LG webOS SIMULADA (solo desarrollo): servidor WebSocket SSAP mínimo en el puerto 3000.
 Sirve para revisar la interfaz sin hardware. NO es una prueba en TV real."""
-import asyncio, base64, hashlib, json, struct
+import asyncio, base64, hashlib, json, struct, zlib
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-APPS = ["Netflix", "YouTube", "Disney+", "Prime Video", "Spotify", "Navegador web"]
+APPS = [("netflix", "Netflix", (229, 9, 20)), ("youtube", "YouTube", (255, 0, 0)), ("disney", "Disney+", (17, 60, 207)),
+        ("prime", "Prime Video", (0, 168, 225)), ("spotify", "Spotify", (30, 215, 96)), ("browser", "Navegador web", None),
+        ("hidden", "App oculta", (1, 1, 1))]
+FOREGROUND = {"id": "youtube"}
+
+
+def png(rgb, n=96):
+    """PNG RGBA simple generado con stdlib: cuadrado redondeado de color con un círculo blanco (icono de PRUEBA, no es un logo real)."""
+    rows = bytearray()
+    for y in range(n):
+        rows.append(0)
+        for x in range(n):
+            dx, dy = x - n / 2, y - n / 2
+            inside = max(abs(dx), abs(dy)) < n * 0.46 and (abs(dx) < n * 0.34 or abs(dy) < n * 0.34 or (abs(dx) - n * 0.34) ** 2 + (abs(dy) - n * 0.34) ** 2 < (n * 0.12) ** 2)
+            ring = dx * dx + dy * dy < (n * 0.22) ** 2
+            rows += bytes((255, 255, 255, 255)) if inside and ring else bytes((*rgb, 255)) if inside else bytes((0, 0, 0, 0))
+    def chunk(t, d): c = struct.pack(">I", len(d)) + t + d; return c + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(rows))) + chunk(b"IEND", b"")
 
 
 async def read_frame(r):
@@ -26,6 +43,15 @@ def frame(text):
 
 async def handle(r, w):
     req = (await r.readuntil(b"\r\n\r\n")).decode()
+    if "upgrade: websocket" not in req.lower():
+        path = req.split(" ")[1] if " " in req else ""
+        name = path.rsplit("/", 1)[-1].replace(".png", "")
+        col = next((c for i, t, c in APPS if i == name and c), None)
+        if col:
+            body = png(col); w.write(b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
+        else:
+            w.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+        await w.drain(); w.close(); return
     key = [l.split(": ")[1] for l in req.split("\r\n") if l.lower().startswith("sec-websocket-key")][0]
     acc = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest()).decode()
     w.write(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {acc}\r\n\r\n".encode())
@@ -48,7 +74,10 @@ async def handle(r, w):
                 elif u.endswith("setMute"): vol["muteStatus"] = m["payload"]["mute"]
                 elif u.endswith("volumeUp"): vol["volume"] += 1
                 elif u.endswith("volumeDown"): vol["volume"] -= 1
-                elif u.endswith("listLaunchPoints"): p["launchPoints"] = [{"id": a.lower(), "title": a} for a in APPS]
+                elif u.endswith("listLaunchPoints"):
+                    p["launchPoints"] = [dict({"id": i, "title": t}, **({"icon": f"http://10.0.2.2:3000/resources/{i}.png", "largeIcon": f"/resources/{i}.png"} if c else {}), **({"visible": False} if i == "hidden" else {})) for i, t, c in APPS]
+                elif u.endswith("getForegroundAppInfo"): p["appId"] = FOREGROUND["id"]
+                elif u.endswith("system.launcher/launch"): FOREGROUND["id"] = m["payload"]["id"]
                 elif u.endswith("getExternalInputList"): p["devices"] = [{"id": "HDMI_1", "label": "HDMI 1", "connected": True}, {"id": "HDMI_2", "label": "Consola", "connected": False}]
                 elif u.endswith("getPointerInputSocket"): p["socketPath"] = "ws://10.0.2.2:3000/pointer"
                 elif u.endswith("getCurrentSWInformation"): p.update({"model_name": "OLED55C1PSA (SIMULADA)", "product_name": "webOS TV", "major_ver": "5", "minor_ver": "4.1"})

@@ -17,6 +17,7 @@ object LgCapabilities {
         Def("tv.channels", "Cambio de canal", "Televisión", listOf("ssap://tv/channelUp", "ssap://tv/channelDown")),
         Def("media.controls", "Controles multimedia", "Multimedia", listOf("ssap://media.controls/play", "ssap://media.controls/pause", "ssap://media.controls/stop", "ssap://media.controls/rewind", "ssap://media.controls/fastForward")),
         Def("apps.list", "Lista de aplicaciones", "Aplicaciones", listOf("ssap://com.webos.applicationManager/listLaunchPoints")),
+        Def("apps.foreground", "App activa en la TV", "Aplicaciones", listOf("ssap://com.webos.applicationManager/getForegroundAppInfo")),
         Def("apps.launch", "Abrir aplicaciones", "Aplicaciones", listOf("ssap://system.launcher/launch")),
         Def("input.list", "Entradas externas", "Entradas", listOf("ssap://tv/getExternalInputList")),
         Def("input.switch", "Cambiar de entrada", "Entradas", listOf("ssap://tv/switchInput")),

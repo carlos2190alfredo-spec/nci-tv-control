@@ -309,14 +309,19 @@ class LgWebOsClient(
     override suspend fun listApps(): Result<List<TvApp>> =
         request("ssap://com.webos.applicationManager/listLaunchPoints").map { p ->
             val arr = p.optJSONArray("launchPoints")
-            buildList {
-                if (arr != null) for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val id = o.optString("id")
-                    if (id.isNotEmpty()) add(TvApp(id, o.optString("title", id)))
-                }
+            val out = LinkedHashMap<String, TvApp>()
+            if (arr != null) for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isEmpty() || (o.has("visible") && !o.optBoolean("visible", true))) continue
+                val icon = LgIcons.resolve(ip, o.optString("largeIcon").ifEmpty { o.optString("icon") })
+                out.putIfAbsent(id, TvApp(id, o.optString("title", id), icon))
             }
+            out.values.toList()
         }
+
+    override suspend fun foregroundApp(): Result<String?> =
+        request("ssap://com.webos.applicationManager/getForegroundAppInfo").map { it.optString("appId").ifEmpty { null } }
 
     override suspend fun launchApp(id: String) = call("ssap://system.launcher/launch", JSONObject().put("id", id))
 

@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -58,16 +59,18 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = f
     .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.04f), Nci.Electric.copy(alpha = 0.28f))), shape)
 
 /** Pulsación con rebote elástico y respuesta háptica. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun Modifier.tap(onClick: () -> Unit, enabled: Boolean = true): Modifier {
+fun Modifier.tap(onClick: () -> Unit, enabled: Boolean = true, onLongClick: (() -> Unit)? = null): Modifier {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.93f else 1f, spring(dampingRatio = 0.55f, stiffness = 600f), label = "press")
     val haptic = LocalHapticFeedback.current
     return this.graphicsLayer { scaleX = scale; scaleY = scale }
-        .clickable(interactionSource = src, indication = null, enabled = enabled) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick()
-        }
+        .combinedClickable(
+            interactionSource = src, indication = null, enabled = enabled,
+            onLongClick = onLongClick?.let { lc -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); lc() } },
+        ) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick() }
 }
 
 @Composable

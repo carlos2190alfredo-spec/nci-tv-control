@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nciautomation.tvcontrol.core.*
+import androidx.compose.ui.graphics.ImageBitmap
+import com.nciautomation.tvcontrol.data.FavoritesStore
+import com.nciautomation.tvcontrol.data.IconCache
 import com.nciautomation.tvcontrol.data.LocalNetwork
 import com.nciautomation.tvcontrol.data.TvRepository
 import com.nciautomation.tvcontrol.discovery.PortProbe
@@ -29,6 +32,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = TvRepository(app)
     private val secrets = SecretStore(app)
     private val net = LocalNetwork(app)
+    private val iconCache = IconCache(app) { net.httpClient() }
+    private val favStore = FavoritesStore(app)
 
     val saved: StateFlow<List<SavedTv>> = repo.tvs
 
@@ -50,6 +55,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val info: StateFlow<TvInfo?> = _info
     private val _caps = MutableStateFlow<Map<String, Capability>>(emptyMap())
     val caps: StateFlow<Map<String, Capability>> = _caps
+    private val _favorites = MutableStateFlow<List<String>>(emptyList())
+    val favorites: StateFlow<List<String>> = _favorites
+    private val _foreground = MutableStateFlow<String?>(null)
+    val foreground: StateFlow<String?> = _foreground
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
 
@@ -131,6 +140,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         closeSession()
         sessionTvId = id
+        _favorites.value = favStore.get(id)
         _screen.value = Screen.Remote(id)
         val c = LgWebOsClient(ip, KeystoreLgCredentials(secrets, id), net.httpClient())
         client = c
@@ -168,13 +178,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         c.getVolume().onSuccess { _volume.value = it }
         c.listApps().onSuccess { _apps.value = it }
         c.listInputs().onSuccess { _inputs.value = it }
+        c.foregroundApp().onSuccess { _foreground.value = it }
     }
 
     private fun closeSession(keepScreen: Boolean = false) {
         sessionJobs.forEach { it.cancel() }; sessionJobs.clear()
         sessionJob?.cancel()
         client?.close(); client = null
-        _apps.value = emptyList(); _inputs.value = emptyList(); _volume.value = null; _info.value = null
+        _apps.value = emptyList(); _foreground.value = null; _favorites.value = emptyList(); _inputs.value = emptyList(); _volume.value = null; _info.value = null
         _conn.value = ConnectionState.Disconnected
         if (!keepScreen) { sessionTvId = null; _screen.value = Screen.Devices }
     }
@@ -188,6 +199,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun forget(id: String) {
         if (sessionTvId == id) closeSession()
         secrets.removeAllFor(id)
+        favStore.clear(id)
+        iconCache.clearFor(id)
         repo.remove(id)
     }
 
@@ -208,7 +221,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun channelDown() = act { it.channelDown() }
     fun media(a: MediaAction) = act { it.media(a) }
     fun powerOff() = act { it.powerOff() }
-    fun launch(app: TvApp) = act { it.launchApp(app.id) }
+    fun launch(app: TvApp) {
+        act { c -> c.launchApp(app.id).also { r -> if (r.isSuccess) { _foreground.value = app.id; delay(2000); c.foregroundApp().onSuccess { _foreground.value = it } } } }
+    }
+
+    fun refreshForeground() { val c = client ?: return; viewModelScope.launch { c.foregroundApp().onSuccess { _foreground.value = it } } }
+
+    fun toggleFavorite(appId: String) { val id = sessionTvId ?: return; _favorites.value = favStore.toggle(id, appId) }
+
+    /** Icono oficial servido por la propia TV (caché local); null → se muestra la letra de respaldo. */
+    suspend fun icon(app: TvApp): ImageBitmap? {
+        val url = app.iconUrl ?: return null
+        return iconCache.load(sessionTvId ?: return null, app.id, url)
+    }
     fun setInput(i: TvInput) = act { it.setInput(i.id) }
     fun sendText(t: String) = act { it.sendText(t) }
     fun deleteChar() = act { it.deleteChars(1) }

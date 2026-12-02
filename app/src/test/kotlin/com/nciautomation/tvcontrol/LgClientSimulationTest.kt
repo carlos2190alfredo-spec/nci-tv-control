@@ -62,6 +62,15 @@ class LgClientSimulationTest {
                                     webSocket.send("""{"type":"response","id":"$id","payload":{"returnValue":true,"volumeStatus":{"volume":17,"muteStatus":false}}}""")
                                 "ssap://system/turnOff" ->
                                     webSocket.send("""{"type":"error","id":"$id","error":"401 insufficient permissions"}""")
+                                "ssap://com.webos.applicationManager/listLaunchPoints" ->
+                                    webSocket.send("""{"type":"response","id":"$id","payload":{"returnValue":true,"launchPoints":[
+                                      {"id":"netflix","title":"Netflix","icon":"/resources/n.png"},
+                                      {"id":"yt","title":"YouTube","largeIcon":"http://127.0.0.1:3000/resources/y.png","icon":"/resources/y-small.png"},
+                                      {"id":"evil","title":"Evil","icon":"http://evil.example.com/e.png"},
+                                      {"id":"hid","title":"Oculta","visible":false},
+                                      {"id":"netflix","title":"Duplicada"}]}}""")
+                                "ssap://com.webos.applicationManager/getForegroundAppInfo" ->
+                                    webSocket.send("""{"type":"response","id":"$id","payload":{"returnValue":true,"appId":"netflix"}}""")
                                 "ssap://tv/channelUp" ->
                                     webSocket.send("""{"type":"response","id":"$id","payload":{"returnValue":false,"errorText":"no tuner"}}""")
                                 "ssap://com.webos.service.networkinput/getPointerInputSocket" ->
@@ -142,5 +151,16 @@ class LgClientSimulationTest {
     @Test fun requestWithoutConnection_fails() = runBlocking {
         val c = client(InMemoryLgCredentials())
         assertTrue(c.setVolume(10).isFailure)
+    }
+
+    @Test fun apps_parsedWithTrustedIconsOnly_hiddenAndDuplicatesDropped() = runBlocking {
+        val c = client(InMemoryLgCredentials()); c.connect()
+        val apps = c.listApps().getOrThrow()
+        assertEquals(listOf("netflix", "yt", "evil"), apps.map { it.id })
+        assertEquals("http://127.0.0.1:3000/resources/n.png", apps[0].iconUrl)
+        assertEquals("http://127.0.0.1:3000/resources/y.png", apps[1].iconUrl) // prefiere largeIcon
+        assertNull(apps[2].iconUrl) // host ajeno: sin icono, no se descarga
+        assertEquals("netflix", c.foregroundApp().getOrThrow())
+        c.close()
     }
 }
