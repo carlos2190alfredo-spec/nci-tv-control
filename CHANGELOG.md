@@ -1,4 +1,6 @@
 # Changelog
+## 0.4.1 — 2026-12-03
+- **Ventana de actualización**: al abrir la app, si hay una versión nueva en GitHub aparece una ventana con el número de versión, las novedades y dos botones: «Descargar e instalar» (descarga con progreso, verifica el archivo y abre el instalador) y «Cerrar». Si la cierras, vuelve a avisar la próxima vez que abras la app mientras no actualices. También disponible en Más › Actualizaciones.
 ## 0.4.0 — 2026-12-03
 - **Intro más fluida y 2 s más larga (6 s)**: renderizada a 60 fps / 720×1280 sin desenfoques costosos y reproducida con preparación asíncrona (sin congelar la interfaz al abrir).
 - **Teclado en vivo**: al enfocar un campo de texto en la TV (LG lo detecta solo) aparece un cuadro en la app; cada letra llega a la TV al instante; «Enter/Buscar» envía y cierra el teclado. En las demás marcas, botón «Escribir en vivo» (Más › Teclado).

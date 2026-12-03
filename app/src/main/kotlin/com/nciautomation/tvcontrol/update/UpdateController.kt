@@ -30,8 +30,8 @@ class UpdateController(context: Context, private val scope: CoroutineScope) {
     val currentVersion get() = checker.currentVersion
     private var job: Job? = null
 
-    /** Al abrir la app: consulta en segundo plano (máx. cada 6 h) y avisa solo si hay versión nueva. */
-    fun autoCheck() { if (checker.shouldAutoCheck()) check(manual = false) }
+    /** Al abrir la app: consulta siempre y muestra la ventana mientras haya una versión nueva sin instalar. */
+    fun autoCheck() = check(manual = false)
 
     fun check(manual: Boolean = true) {
         if (job?.isActive == true) return
@@ -41,7 +41,6 @@ class UpdateController(context: Context, private val scope: CoroutineScope) {
                 .onSuccess { r ->
                     when {
                         r == null -> { _state.value = if (manual) UpdateState.UpToDate else UpdateState.Idle }
-                        !manual && checker.isDismissed(r.version) -> _state.value = UpdateState.Available(r)
                         else -> { _state.value = UpdateState.Available(r); _visible.value = true }
                     }
                 }
@@ -51,11 +50,8 @@ class UpdateController(context: Context, private val scope: CoroutineScope) {
 
     fun show() { _visible.value = true }
 
-    /** «Más tarde»: no vuelve a avisar sola de esta versión (sigue en Más › Actualizaciones). */
-    fun later() {
-        (_state.value as? UpdateState.Available)?.let { checker.dismiss(it.release.version) }
-        _visible.value = false
-    }
+    /** «Cerrar»: oculta la ventana ahora; volverá a avisar en la próxima apertura (y sigue en Más › Actualizaciones). */
+    fun later() { _visible.value = false }
 
     fun hide() { _visible.value = false }
 

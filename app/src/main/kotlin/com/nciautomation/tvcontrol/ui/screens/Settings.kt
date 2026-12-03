@@ -189,7 +189,6 @@ fun UpdateSheet(vm: MainViewModel) {
     if (!visible) return
     val st by vm.updates.state.collectAsState()
     val ctx = LocalContext.current
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun install(apk: java.io.File) {
         try {
             if (!vm.updates.canInstall()) ctx.startActivity(vm.updates.installPermissionIntent())
@@ -198,8 +197,14 @@ fun UpdateSheet(vm: MainViewModel) {
             ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(UpdateChecker.RELEASES_PAGE)))
         }
     }
-    ModalBottomSheet(onDismissRequest = vm.updates::hide, sheetState = sheet, containerColor = Nci.Surface) {
-        Column(Modifier.padding(horizontal = 22.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    // Ventana centrada (no se cierra por accidente mientras se descarga).
+    val busy = st is UpdateState.Downloading
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { if (!busy) vm.updates.hide() },
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = !busy, dismissOnClickOutside = !busy),
+    ) {
+      Box(Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(RoundedCornerShape(28.dp)).background(Nci.Surface)) {
+        Column(Modifier.padding(22.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(Nci.Oled), contentAlignment = Alignment.Center) {
                     com.nciautomation.tvcontrol.ui.theme.NciMark(size = 40.dp)
@@ -225,7 +230,7 @@ fun UpdateSheet(vm: MainViewModel) {
                     when (s) {
                         is UpdateState.Available -> {
                             PrimaryButton("Descargar e instalar", vm.updates::download, Modifier.fillMaxWidth())
-                            GhostButton("Más tarde", vm.updates::later, Modifier.fillMaxWidth())
+                            GhostButton("Cerrar", vm.updates::later, Modifier.fillMaxWidth())
                         }
                         is UpdateState.Downloading -> {
                             Text("Descargando… ${(s.progress * 100).toInt()} %", color = Nci.Ice, fontSize = 13.sp)
@@ -259,6 +264,7 @@ fun UpdateSheet(vm: MainViewModel) {
                 }
             }
         }
+      }
     }
 }
 
