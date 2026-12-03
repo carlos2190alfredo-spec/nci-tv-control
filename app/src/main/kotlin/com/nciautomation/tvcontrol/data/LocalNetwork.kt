@@ -64,7 +64,7 @@ class LocalNetwork(context: Context) {
     fun isOnLocalNetwork(): Boolean = localNetwork() != null
 
     /** Fábrica de sockets TCP enlazada a la red local (para protocolos TLS crudos). */
-    fun socketFactory(): SocketFactory = localNetwork()?.socketFactory ?: SocketFactory.getDefault()
+    fun socketFactory(): SocketFactory = NoDelaySocketFactory(localNetwork()?.socketFactory ?: SocketFactory.getDefault())
 
     fun httpClient(): OkHttpClient {
         val n = localNetwork()
@@ -75,7 +75,7 @@ class LocalNetwork(context: Context) {
             .readTimeout(6, TimeUnit.SECONDS)
             // retryOnConnectionFailure queda activo: solo recupera conexiones keep-alive que la TV ya cerró
             // (la petición no llegó a procesarse); los comandos tipo toggle nunca se reenvían a nivel de app.
-        if (n != null) b.socketFactory(n.socketFactory)
+        b.socketFactory(NoDelaySocketFactory(n?.socketFactory ?: SocketFactory.getDefault()))
         return b.build().also { cached = n to it }
     }
 

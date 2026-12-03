@@ -44,10 +44,16 @@ import kotlin.math.hypot
 /** Fondo ambiental: negro OLED con dos resplandores suaves (sin blur: barato en GPU). */
 @Composable
 fun AmbientBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    // Los resplandores «respiran» al abrir (continuidad con el video de bienvenida) y luego quedan
+    // quietos: nada se redibuja en reposo, así el fondo no gasta batería.
+    val bloom = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { bloom.animateTo(1f, tween(1600, easing = FastOutSlowInEasing)) }
     Box(
         modifier.background(Nci.Oled).drawBehind {
-            drawRect(Brush.radialGradient(listOf(Nci.Electric.copy(alpha = 0.26f), Color.Transparent), Offset(0f, 0f), size.width * 0.95f))
-            drawRect(Brush.radialGradient(listOf(Nci.Aurora.copy(alpha = 0.16f), Color.Transparent), Offset(size.width, size.height * 0.88f), size.width * 0.85f))
+            val b = bloom.value
+            drawRect(Brush.radialGradient(listOf(Nci.Electric.copy(alpha = 0.26f * b), Color.Transparent), Offset(size.width * 0.12f * (1 - b), -size.height * 0.04f * (1 - b)), size.width * (0.7f + 0.25f * b)))
+            drawRect(Brush.radialGradient(listOf(Nci.Aurora.copy(alpha = 0.16f * b), Color.Transparent), Offset(size.width, size.height * (0.95f - 0.07f * b)), size.width * (0.6f + 0.25f * b)))
+            drawRect(Brush.radialGradient(listOf(Nci.Cyan.copy(alpha = 0.05f * b), Color.Transparent), Offset(size.width * 0.2f, size.height * 0.62f), size.width * 0.55f))
         },
         content = content,
     )

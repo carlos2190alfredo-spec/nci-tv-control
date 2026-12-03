@@ -82,5 +82,8 @@ class ProtocolTests {
         assertNull(LgIcons.resolve("192.168.1.20", "file:///usr/palm/a.png"))
         assertNull(LgIcons.resolve("192.168.1.20", ""))
         assertNull(LgIcons.resolve("192.168.1.20", null))
+        // Nombres locales que anuncia webOS: se reescriben SIEMPRE a la IP de la TV.
+        assertEquals("http://192.168.1.20:3000/resources/n.png", LgIcons.resolve("192.168.1.20", "http://lgsmarttv.lan:3000/resources/n.png"))
+        assertEquals("http://192.168.1.20:3000/r/y.png?v=2", LgIcons.resolve("192.168.1.20", "http://127.0.0.1:3000/r/y.png?v=2"))
     }
 }

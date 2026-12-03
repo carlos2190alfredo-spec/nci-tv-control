@@ -39,7 +39,8 @@ import kotlin.math.min
  * - Al soltar, la perilla vuelve al centro con un resorte.
  */
 @Composable
-fun Joystick(onKey: (RemoteKey) -> Unit, modifier: Modifier = Modifier) {
+fun Joystick(onKey: (RemoteKey) -> Unit, modifier: Modifier = Modifier, speed: Float = 1f) {
+    val spd by rememberUpdatedState(speed.coerceIn(0.4f, 2.5f))
     val scope = rememberCoroutineScope()
     val tick = rememberTick()
     val knobX = remember { Animatable(0f) }
@@ -88,10 +89,16 @@ fun Joystick(onKey: (RemoteKey) -> Unit, modifier: Modifier = Modifier) {
                     fun startRepeat() {
                         if (repeater?.isActive == true) return
                         repeater = scope.launch {
+                            var first = true
                             while (true) {
                                 val d = dir ?: break
                                 onKey(d); tick()
-                                delay((380 - 310 * ((mag - 0.35f) / 0.65f).coerceIn(0f, 1f)).toLong())
+                                // Primer paso inmediato; luego una pausa corta (como mantener una tecla) y
+                                // repetición más rápida cuanto más se inclina la perilla, escalada por la velocidad elegida.
+                                val t = ((mag - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                                val base = if (first) 300f - 120f * t else 300f - 250f * t
+                                first = false
+                                delay((base / spd).toLong().coerceAtLeast(35L))
                             }
                         }
                     }

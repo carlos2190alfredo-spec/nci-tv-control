@@ -20,6 +20,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.nciautomation.tvcontrol.ui.screens.IntroOverlay
+import com.nciautomation.tvcontrol.ui.screens.UpdateSheet
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,16 +52,35 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
+        // El video de bienvenida solo en un arranque en frío (no al girar la pantalla ni al volver).
+        val playIntro = savedInstanceState == null && vm.ui.value.showIntro
         setContent {
             NciTheme {
+                var intro by rememberSaveable { mutableStateOf(playIntro) }
                 val screen by vm.screen.collectAsState()
                 val saved by vm.saved.collectAsState()
                 val msg by vm.message.collectAsState()
                 BackHandler(enabled = screen is Screen.Remote) { vm.back() }
                 AmbientBackground(Modifier.fillMaxSize()) {
-                    when (val s = screen) {
-                        Screen.Devices -> DevicesScreen(vm)
-                        is Screen.Remote -> RemoteScreen(vm, saved.firstOrNull { it.id == s.tvId })
+                    // Transición tipo «zoom de profundidad»: el control emerge desde la tarjeta de la TV.
+                    androidx.compose.animation.AnimatedContent(
+                        screen, Modifier.fillMaxSize(),
+                        transitionSpec = {
+                            val forward = targetState is Screen.Remote
+                            (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(260, 60)) +
+                                androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 380f), initialScale = if (forward) 0.92f else 1.06f))
+                                .togetherWith(
+                                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)) +
+                                        androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(220), targetScale = if (forward) 1.04f else 0.94f),
+                                )
+                        },
+                        contentKey = { if (it is Screen.Remote) "remote:" + it.tvId else "devices" },
+                        label = "screen",
+                    ) { s ->
+                        when (s) {
+                            Screen.Devices -> DevicesScreen(vm)
+                            is Screen.Remote -> RemoteScreen(vm, saved.firstOrNull { it.id == s.tvId })
+                        }
                     }
                     msg?.let { m ->
                         LaunchedEffect(m) { delay(3500); vm.consumeMessage() }
@@ -65,6 +90,8 @@ class MainActivity : ComponentActivity() {
                                 .clickable { vm.consumeMessage() }.padding(16.dp),
                         ) { Text(m, color = Nci.Pearl) }
                     }
+                    if (!intro) UpdateSheet(vm)
+                    if (intro) IntroOverlay { intro = false }
                 }
             }
         }

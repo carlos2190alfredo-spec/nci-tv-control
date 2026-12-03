@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.nciautomation.tvcontrol.core.*
 import com.nciautomation.tvcontrol.data.ControlStyle
 import com.nciautomation.tvcontrol.ui.MainViewModel
@@ -269,7 +270,7 @@ private fun ControlTab(vm: MainViewModel) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (vol) Rocker("VOL", volume?.let { if (it.second) "×" else "${it.first}" } ?: "–", vm::volumeUp, vm::volumeDown, "Subir volumen", "Bajar volumen")
             AnimatedContent(ui.controlStyle, Modifier.weight(1f), transitionSpec = { (scaleIn(initialScale = 0.9f) + fadeIn()).togetherWith(scaleOut(targetScale = 0.9f) + fadeOut()) }, label = "pad") { s ->
-                if (s == ControlStyle.JOYSTICK) Joystick(onKey = vm::key, modifier = Modifier.fillMaxWidth())
+                if (s == ControlStyle.JOYSTICK) Joystick(onKey = vm::key, modifier = Modifier.fillMaxWidth(), speed = ui.joystickSpeed)
                 else DPad(onKey = vm::key, modifier = Modifier.fillMaxWidth())
             }
             if (ch) Rocker("CH", "", vm::channelUp, vm::channelDown, "Canal siguiente", "Canal anterior")
@@ -349,10 +350,12 @@ private fun VolumeSlider(level: Int?, onSet: (Int) -> Unit) {
     val v = drag ?: (level ?: 0).toFloat()
     Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         NciIconView(NciIcon.Volume, Nci.Subtle, size = 18.dp)
-        Slider(
-            value = v, onValueChange = { drag = it }, onValueChangeFinished = { drag?.let { onSet(it.toInt()) }; drag = null },
-            valueRange = 0f..100f, modifier = Modifier.weight(1f),
-            colors = SliderDefaults.colors(thumbColor = Nci.Ice, activeTrackColor = Nci.Electric, inactiveTrackColor = Nci.Line),
+        // El volumen se envía mientras se arrastra (máx. cada ~120 ms) para oírlo cambiar en tiempo real.
+        var lastSent by remember { mutableLongStateOf(0L) }
+        NciSlider(
+            v, { x -> drag = x; val now = System.currentTimeMillis(); if (now - lastSent > 120) { lastSent = now; onSet(x.roundToInt()) } },
+            0f..100f, Modifier.weight(1f),
+            onDone = { drag?.let { onSet(it.roundToInt()) }; drag = null }, description = "Volumen",
         )
         Text("${v.toInt()}", color = Nci.Ice, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(28.dp), textAlign = TextAlign.End)
     }
@@ -428,6 +431,7 @@ private fun TouchpadTab(vm: MainViewModel) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TouchpadSurface(
             pointer = pointer, naturalScroll = ui.naturalScroll, sensitivity = ui.sensitivity,
+            acceleration = ui.pointerAccel, scrollSpeed = ui.scrollSpeed,
             onMove = vm::movePointer, onClick = vm::click, onScroll = { vm.scroll(if (pointer) it * 3 else it) }, onKey = vm::key,
             modifier = Modifier.fillMaxWidth().weight(1f),
         )
@@ -443,12 +447,11 @@ private fun TouchpadTab(vm: MainViewModel) {
             IconKey(NciIcon.Menu, { vm.key(RemoteKey.MENU) }, size = 48.dp, description = "Menú")
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("SENSIBILIDAD", color = Nci.Subtle, fontSize = 10.sp, letterSpacing = 2.sp, modifier = Modifier.width(96.dp))
-            Slider(
-                value = ui.sensitivity, onValueChange = { v -> vm.updatePrefs { it.copy(sensitivity = v) } }, valueRange = 0.6f..3.5f,
-                modifier = Modifier.weight(1f),
-                colors = SliderDefaults.colors(thumbColor = Nci.Ice, activeTrackColor = Nci.Electric, inactiveTrackColor = Nci.Line),
-            )
+            Column(Modifier.width(104.dp)) {
+                Text("VELOCIDAD", color = Nci.Subtle, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text(speedLabel(ui.sensitivity, 1.6f).substringBefore(" ·"), color = Nci.Ice, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            NciSlider(ui.sensitivity, { v -> vm.updatePrefs { it.copy(sensitivity = v) } }, 0.6f..3.5f, Modifier.weight(1f), description = "Velocidad del cursor")
         }
         Spacer(Modifier.height(4.dp))
     }
@@ -564,6 +567,7 @@ private fun MoreTab(vm: MainViewModel, tv: SavedTv?) {
                 }
             }
         }
+        SensitivityCard(vm)
         GlassCard {
             SectionTitle("Preferencias del control")
             Spacer(Modifier.height(4.dp))
@@ -573,6 +577,7 @@ private fun MoreTab(vm: MainViewModel, tv: SavedTv?) {
             SettingSwitch("Desplazamiento natural", "Arrastrar hacia abajo sube la pantalla, como en el teléfono", ui.naturalScroll) { v -> vm.updatePrefs { it.copy(naturalScroll = v) } }
             SettingSwitch("Vibración al pulsar", null, ui.haptics) { v -> vm.updatePrefs { it.copy(haptics = v) } }
         }
+        AppCard(vm)
         GlassCard {
             SectionTitle("Información")
             Spacer(Modifier.height(6.dp))
@@ -614,7 +619,7 @@ private fun MoreTab(vm: MainViewModel, tv: SavedTv?) {
 }
 
 @Composable
-private fun SettingSwitch(title: String, sub: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+fun SettingSwitch(title: String, sub: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, color = Nci.Pearl, fontSize = 14.sp)

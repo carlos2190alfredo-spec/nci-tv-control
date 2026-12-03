@@ -18,6 +18,12 @@ object LgIcons {
             else -> return null
         }
         val u = runCatching { URI(url) }.getOrNull() ?: return null
-        return if (u.host == tvIp) url else null
+        if (u.host == tvIp) return url
+        // webOS suele anunciar sus iconos como http://lgsmarttv.lan:3000/... o 127.0.0.1: se piden SIEMPRE
+        // a la IP de la TV (nunca a otro host), conservando solo puerto y ruta.
+        val local = u.host == null || u.host == "127.0.0.1" || u.host == "localhost" || u.host.endsWith(".lan") || u.host.startsWith("lgsmarttv")
+        if (!local || u.rawPath.isNullOrEmpty()) return null
+        val port = if (u.port > 0) u.port else 3000
+        return "http://$tvIp:$port${u.rawPath}" + (u.rawQuery?.let { "?$it" } ?: "")
     }
 }

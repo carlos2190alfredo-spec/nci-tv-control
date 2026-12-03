@@ -50,6 +50,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val favStore = FavoritesStore(app)
     private val prefs = Prefs(app)
     private val mdns = MdnsScanner(app)
+    /** Actualizaciones de la app desde GitHub Releases. */
+    val updates = com.nciautomation.tvcontrol.update.UpdateController(app, viewModelScope)
 
     val saved: StateFlow<List<SavedTv>> = repo.tvs
     val ui: StateFlow<UiPrefs> = prefs.ui
@@ -98,6 +100,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         scan()
+        updates.autoCheck()
         viewModelScope.launch { net.generation.drop(1).collect { engine?.nudge(); if (_screen.value == Screen.Devices) scan() } }
         viewModelScope.launch { net.online.collect { if (!it) engine?.networkLost() } }
     }
@@ -401,16 +404,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val tvId = session?.id ?: return null
         val a = engine?.adapter
         val known = KnownApps.match(app)
+        // Apps conocidas (Netflix, Prime Video, Disney+…): primero el logo OFICIAL de su ficha de Google Play
+        // (nítido, cuadrado, el mismo que en el teléfono); la imagen de la TV queda como respaldo sin internet.
         val sources = buildList<suspend () -> ByteArray?> {
+            known?.let { k -> add { iconCache.playStoreIcon(k.iconPackage) } }
             if (a != null) add { a.appIcon(app) }
             app.iconUrl?.let { u -> add { iconCache.fetch(u) } }
-            known?.let { k -> add { iconCache.playStoreIcon(k.iconPackage) } }
             if (known == null && app.id.count { it == '.' } >= 1 && !app.id.contains(':')) add { iconCache.playStoreIcon(app.id) }
         }
-        return iconCache.load("$tvId|${app.id}", sources)
+        return iconCache.load("v3|$tvId|${app.id}", sources)
     }
 
-    fun cachedIcon(app: TvApp): ImageBitmap? = session?.id?.let { iconCache.cached("$it|${app.id}") }
+    fun cachedIcon(app: TvApp): ImageBitmap? = session?.id?.let { iconCache.cached("v3|$it|${app.id}") }
 
     fun setInput(i: TvInput) = act { it.setInput(i.id) }
     fun sendText(t: String) = act { it.sendText(t) }
@@ -434,7 +439,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val (x, y) = synchronized(this@MainViewModel) { (accDx to accDy).also { accDx = 0; accDy = 0 } }
                 if (x == 0 && y == 0) break
                 engine?.adapter?.pointerMove(x, y)
-                delay(16)
+                delay(10)
             }
         }
     }

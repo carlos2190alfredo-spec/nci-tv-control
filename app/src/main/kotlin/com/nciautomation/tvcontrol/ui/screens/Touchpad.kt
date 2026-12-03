@@ -37,6 +37,8 @@ private enum class PadMode { IDLE, MOVE, SCROLL }
 private const val DOUBLE_TAP_MS = 230L
 private const val PAGE_POINTER_UNITS = 13 // ×3 en la pestaña = 39, como el botón «Subir/Bajar»
 private const val PAGE_KEY_STEPS = 4
+/** Unidades de puntero de la TV por dp de dedo con sensibilidad 1 (antes ≈ 4,4 px a 1,6 en xxhdpi). */
+private const val POINTER_GAIN = 2.6f
 
 /**
  * Superficie táctil universal.
@@ -52,6 +54,8 @@ fun TouchpadSurface(
     pointer: Boolean,
     naturalScroll: Boolean,
     sensitivity: Float,
+    acceleration: Boolean = true,
+    scrollSpeed: Float = 1f,
     onMove: (Int, Int) -> Unit,
     onClick: () -> Unit,
     onScroll: (Int) -> Unit,
@@ -66,6 +70,8 @@ fun TouchpadSurface(
     var lastUpTime by remember { mutableLongStateOf(0L) }
     var lastUpPos by remember { mutableStateOf(Offset.Zero) }
     val sens by rememberUpdatedState(sensitivity)
+    val accel by rememberUpdatedState(acceleration)
+    val scrollK by rememberUpdatedState(scrollSpeed)
     val natural by rememberUpdatedState(naturalScroll)
     val hasPointer by rememberUpdatedState(pointer)
 
@@ -90,6 +96,10 @@ fun TouchpadSurface(
                         var maxPointers = 1
                         var accX = 0f; var accY = 0f; var accScroll = 0f
                         var upUptime = down.uptimeMillis
+                        // Restos fraccionarios: sin ellos los movimientos lentos (< 1 px por evento) se perdían
+                        // y el cursor se sentía lento y a saltos.
+                        var remX = 0f; var remY = 0f
+                        var lastT = down.uptimeMillis
                         while (true) {
                             val ev = awaitPointerEvent()
                             ev.changes.firstOrNull()?.let { upUptime = it.uptimeMillis }
@@ -105,7 +115,17 @@ fun TouchpadSurface(
                             mode = m
                             when (m) {
                                 PadMode.MOVE -> if (hasPointer) {
-                                    onMove((delta.x * sens).roundToInt(), (delta.y * sens).roundToInt())
+                                    // Ganancia en dp (igual en cualquier pantalla) + aceleración por velocidad,
+                                    // como el trackpad de un portátil: lento = preciso, rápido = cruza la TV.
+                                    val now = upUptime
+                                    val dt = (now - lastT).coerceIn(4L, 50L).toFloat(); lastT = now
+                                    val dDp = delta / density
+                                    val speed = dDp.getDistance() / dt // dp/ms
+                                    val boost = if (accel) 1f + 1.6f * ((speed - 0.12f) / 1.4f).coerceIn(0f, 1f) else 1f
+                                    val g = sens * POINTER_GAIN * boost
+                                    remX += dDp.x * g; remY += dDp.y * g
+                                    val ix = remX.toInt(); val iy = remY.toInt()
+                                    if (ix != 0 || iy != 0) { remX -= ix; remY -= iy; onMove(ix, iy) }
                                 } else {
                                     accX += delta.x * sens / 1.6f; accY += delta.y * sens / 1.6f
                                     while (abs(accX) >= stepPx || abs(accY) >= stepPx) {
@@ -119,7 +139,7 @@ fun TouchpadSurface(
                                 }
                                 PadMode.SCROLL -> {
                                     if (hasPointer) {
-                                        accScroll += scrollValue(delta.y) * sens * 0.6f
+                                        accScroll += scrollValue(delta.y) / density * 2.6f * scrollK
                                         val units = accScroll.toInt()
                                         if (units != 0) { onScroll(units); accScroll -= units }
                                     } else {
@@ -170,17 +190,18 @@ fun TouchpadSurface(
                 Text("Dos dedos · doble toque arriba/abajo · doble toque y arrastra: subir y bajar la pantalla", color = Nci.Subtle, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
             }
         }
-        ScrollRail(Modifier.width(52.dp).fillMaxHeight(), pointer, natural = naturalScroll, onScroll = onScroll)
+        ScrollRail(Modifier.width(52.dp).fillMaxHeight(), pointer, natural = naturalScroll, speed = scrollSpeed, onScroll = onScroll)
     }
 }
 
 /** Riel de desplazamiento tipo portátil: arrastra arriba/abajo para mover la pantalla. */
 @Composable
-private fun ScrollRail(modifier: Modifier, pointer: Boolean, natural: Boolean, onScroll: (Int) -> Unit) {
+private fun ScrollRail(modifier: Modifier, pointer: Boolean, natural: Boolean, speed: Float, onScroll: (Int) -> Unit) {
     val tick = rememberTick()
     var active by remember { mutableStateOf(false) }
     var thumb by remember { mutableFloatStateOf(0.5f) }
     val nat by rememberUpdatedState(natural)
+    val spd by rememberUpdatedState(speed)
     Box(
         modifier.glass(RoundedCornerShape(26.dp)).semantics { contentDescription = "Riel de desplazamiento" }
             .pointerInput(pointer) {
@@ -194,8 +215,8 @@ private fun ScrollRail(modifier: Modifier, pointer: Boolean, natural: Boolean, o
                     ch.consume()
                     thumb = (thumb + dy / size.height).coerceIn(0.08f, 0.92f)
                     val v = if (nat) dy else -dy
-                    if (pointer) { acc += v * 0.8f; val u = acc.toInt(); if (u != 0) { onScroll(u); acc -= u } }
-                    else { acc += v; while (abs(acc) >= step) { onScroll(if (acc > 0) 1 else -1); acc -= step * Math.signum(acc); tick() } }
+                    if (pointer) { acc += v / density * 2.2f * spd; val u = acc.toInt(); if (u != 0) { onScroll(u); acc -= u } }
+                    else { acc += v * spd; while (abs(acc) >= step) { onScroll(if (acc > 0) 1 else -1); acc -= step * Math.signum(acc); tick() } }
                 }
             },
         contentAlignment = Alignment.TopCenter,
