@@ -192,6 +192,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             onAdapter = ::bindAdapter,
             onConnected = { a, first -> onConnected(tv, a, first, saveOnConnect) },
             rediscover = { rediscover(tv) },
+            log = { android.util.Log.d("NciSession", it) },
         )
         engine = e
         sessionJobs += viewModelScope.launch { e.state.collect { _conn.value = it } }
@@ -222,14 +223,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (first) { loadApps(); if (_screen.value is Screen.Remote) say("Conectado a ${cur?.customName ?: tv.customName}") }
         if (Feature.VOLUME_READ in a.features && a.liveVolume?.value == null) a.getVolume().onSuccess { _volume.value = it }
         if (Feature.INPUTS in a.features) a.listInputs().onSuccess { _inputs.value = it }
-        if (Feature.FOREGROUND_APP in a.features && a.liveForegroundApp == null) a.foregroundApp().onSuccess { it?.let(::onForegroundApp) }
-        if (first && Feature.FOREGROUND_APP in a.features && a.liveForegroundApp == null) startForegroundPolling()
+        if (Feature.FOREGROUND_APP in a.features) a.foregroundApp().onSuccess { it?.let(::onForegroundApp) }
+        // Red de seguridad: aunque la TV avise por suscripción, se consulta cada 6 s por si algún aviso se pierde.
+        if (first && Feature.FOREGROUND_APP in a.features) startForegroundPolling()
     }
 
     private fun startForegroundPolling() {
         sessionJobs += viewModelScope.launch {
             while (true) {
-                delay(4_000)
+                delay(6_000)
                 val a = engine?.adapter ?: continue
                 if (_conn.value == ConnectionState.Connected) a.foregroundApp().onSuccess { it?.let(::onForegroundApp) }
             }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
@@ -59,7 +60,7 @@ class MainActivity : ComponentActivity() {
                     msg?.let { m ->
                         LaunchedEffect(m) { delay(3500); vm.consumeMessage() }
                         Box(
-                            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).fillMaxWidth()
+                            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp).fillMaxWidth()
                                 .glass(RoundedCornerShape(18.dp), strong = true)
                                 .clickable { vm.consumeMessage() }.padding(16.dp),
                         ) { Text(m, color = Nci.Pearl) }

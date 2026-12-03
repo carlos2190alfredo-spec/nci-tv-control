@@ -25,7 +25,7 @@ object KnownApps {
     )
 
     val all = listOf(
-        Entry("netflix", "Netflix", "com.netflix.ninja", "com.netflix.mediaclient", "CA5E8412"),
+        Entry("netflix", "Netflix", "com.netflix.ninja", "com.netflix.mediaclient"), // id de Cast sin confirmar: no se usa
         Entry("youtube", "YouTube", "com.google.android.youtube.tv", "com.google.android.youtube", "233637DE"),
         Entry("prime", "Prime Video", "com.amazon.amazonvideo.livingroom", "com.amazon.avod.thirdpartyclient", aliases = listOf("amazon prime video", "prime", "amazon")),
         Entry("disney", "Disney+", "com.disney.disneyplus", "com.disney.disneyplus", aliases = listOf("disney plus", "disney")),

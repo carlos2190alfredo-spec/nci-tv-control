@@ -90,7 +90,7 @@ class SamsungTizenClient internal constructor(
     private val pingClient: OkHttpClient = rest.newBuilder()
         .connectTimeout(2, TimeUnit.SECONDS).readTimeout(2, TimeUnit.SECONDS).callTimeout(2, TimeUnit.SECONDS).build()
     private val wsPlain: OkHttpClient = base.newBuilder()
-        .readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(20, TimeUnit.SECONDS).build()
+        .readTimeout(0, TimeUnit.MILLISECONDS).build() // sin ping automático: el latido de la sesión vigila la vida
     private val wsSecure: OkHttpClient by lazy {
         val tm = PinningTrustManager()
         val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(tm), SecureRandom()) }

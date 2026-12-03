@@ -28,6 +28,7 @@ class SessionEngine(
     private val onAdapter: (TvAdapter) -> Unit,
     private val onConnected: suspend (TvAdapter, first: Boolean) -> Unit,
     private val rediscover: suspend () -> Boolean,
+    private val log: (String) -> Unit = {},
 ) {
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val state: StateFlow<ConnectionState> = _state
@@ -42,6 +43,7 @@ class SessionEngine(
     private var recoverJob: Job? = null
     private var connectJob: Job? = null
     @Volatile private var closed = false
+    @Volatile private var awaitingPinAdapter: TvAdapter? = null
 
     fun start() {
         closed = false
@@ -58,7 +60,13 @@ class SessionEngine(
         stateJob = scope.launch {
             a.state.collect { s ->
                 if (adapter !== a || closed) return@collect
+                log("adapter state: $s")
                 when {
+                    // Código aceptado: ahora sí se completa la conexión (latido, datos).
+                    s is ConnectionState.Connected && awaitingPinAdapter === a -> {
+                        awaitingPinAdapter = null
+                        scope.launch { finishConnected(a) }
+                    }
                     // Durante una recuperación no se muestra «Conectando…» del adaptador: se mantiene Reconnecting.
                     recoverJob?.isActive == true && (s is ConnectionState.Connecting || s is ConnectionState.Failed) -> Unit
                     s is ConnectionState.Failed && everConnected -> recover("Se perdió la conexión")
@@ -67,8 +75,15 @@ class SessionEngine(
             }
         }
         if (!first && _state.value !is ConnectionState.Reconnecting) _state.value = ConnectionState.Connecting
+        log("connect first=$first")
         val r = a.connect()
         if (adapter !== a || closed) return false
+        // Android TV: connect() vuelve con «código requerido»; la sesión continúa cuando el usuario lo escribe.
+        if (r.isSuccess && a.state.value is ConnectionState.PinRequired) {
+            _state.value = a.state.value
+            awaitingPinAdapter = a
+            return false
+        }
         return if (r.isSuccess) {
             val wasFirst = !everConnected
             everConnected = true
@@ -84,6 +99,15 @@ class SessionEngine(
         }
     }
 
+    private suspend fun finishConnected(a: TvAdapter) {
+        if (adapter !== a || closed) return
+        val wasFirst = !everConnected
+        everConnected = true
+        _state.value = ConnectionState.Connected
+        startHeartbeat(a)
+        onConnected(a, wasFirst)
+    }
+
     private fun startHeartbeat(a: TvAdapter) {
         heartbeatJob?.cancel()
         heartbeatJob = scope.launch {
@@ -94,7 +118,7 @@ class SessionEngine(
                 val t0 = System.nanoTime()
                 val ok = withTimeoutOrNull(PING_TIMEOUT_MS) { a.ping().isSuccess } == true
                 if (ok) { misses = 0; _latency.value = (System.nanoTime() - t0) / 1_000_000 }
-                else if (++misses >= 2) { _latency.value = null; recover("La TV dejó de responder"); return@launch }
+                else if (++misses >= 2) { log("heartbeat: 2 misses"); _latency.value = null; recover("La TV dejó de responder"); return@launch }
             }
         }
     }
@@ -116,6 +140,7 @@ class SessionEngine(
             var attempt = 0
             while (isActive && !closed) {
                 attempt++
+                log("recover attempt=$attempt reason=$reason")
                 _state.value = ConnectionState.Reconnecting(attempt, reason)
                 if (attempt == 3 || attempt % 6 == 0) rediscover()
                 if (connectFresh(first = false)) return@launch

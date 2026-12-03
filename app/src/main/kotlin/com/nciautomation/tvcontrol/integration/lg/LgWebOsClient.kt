@@ -189,7 +189,6 @@ class LgWebOsClient(
         val b = baseClient.newBuilder()
             .connectTimeout(3, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
-            .pingInterval(20, TimeUnit.SECONDS)
         if (ep.secure) {
             val tm = PinningTrustManager()
             val ctx = SSLContext.getInstance("TLS")
@@ -355,6 +354,7 @@ class LgWebOsClient(
 
     override suspend fun foregroundApp(): Result<String?> =
         request("ssap://com.webos.applicationManager/getForegroundAppInfo").map { it.optString("appId").ifEmpty { null } }
+            .onSuccess { id -> _liveForeground.value = id }
 
     override suspend fun launchApp(id: String) = call("ssap://system.launcher/launch", JSONObject().put("id", id))
 

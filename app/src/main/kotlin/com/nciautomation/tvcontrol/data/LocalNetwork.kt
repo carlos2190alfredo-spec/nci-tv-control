@@ -73,7 +73,8 @@ class LocalNetwork(context: Context) {
             .connectionPool(pool)
             .connectTimeout(3, TimeUnit.SECONDS)
             .readTimeout(6, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(false) // los toggles nunca se reintentan solos
+            // retryOnConnectionFailure queda activo: solo recupera conexiones keep-alive que la TV ya cerró
+            // (la petición no llegó a procesarse); los comandos tipo toggle nunca se reenvían a nivel de app.
         if (n != null) b.socketFactory(n.socketFactory)
         return b.build().also { cached = n to it }
     }
