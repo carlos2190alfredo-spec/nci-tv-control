@@ -1,4 +1,6 @@
 # Changelog
+## 0.4.2 — 2026-12-03
+- La ventana de actualización muestra las novedades en texto limpio (sin símbolos de Markdown) y mantiene los botones «Descargar e instalar» y «Cerrar» siempre visibles, también con el teléfono en horizontal.
 ## 0.4.1 — 2026-12-03
 - **Ventana de actualización**: al abrir la app, si hay una versión nueva en GitHub aparece una ventana con el número de versión, las novedades y dos botones: «Descargar e instalar» (descarga con progreso, verifica el archivo y abre el instalador) y «Cerrar». Si la cierras, vuelve a avisar la próxima vez que abras la app mientras no actualices. También disponible en Más › Actualizaciones.
 ## 0.4.0 — 2026-12-03

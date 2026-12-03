@@ -141,6 +141,12 @@ class UpdateChecker(private val context: Context) {
             return null
         }
 
+        /** Notas de GitHub (Markdown) a texto simple: sin #, ** ni `; las viñetas «- » pasan a «• ». */
+        fun plainNotes(md: String): String = md.lineSequence()
+            .map { it.trim().removePrefix("#").trimStart('#').trim() }
+            .joinToString("\n") { l -> (if (l.startsWith("- ") || l.startsWith("* ")) "• " + l.drop(2) else l).replace("**", "").replace("`", "") }
+            .replace(Regex("\n{3,}"), "\n\n").trim().take(1500)
+
         /** Compara versiones tipo 0.2.10 > 0.2.9 (ignora sufijos como -beta). */
         fun isNewer(remote: String, local: String): Boolean {
             fun parts(v: String) = v.trim().removePrefix("v").substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }

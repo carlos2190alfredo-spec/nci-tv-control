@@ -204,7 +204,7 @@ fun UpdateSheet(vm: MainViewModel) {
         properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = !busy, dismissOnClickOutside = !busy),
     ) {
       Box(Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(RoundedCornerShape(28.dp)).background(Nci.Surface)) {
-        Column(Modifier.padding(22.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(Nci.Oled), contentAlignment = Alignment.Center) {
                     com.nciautomation.tvcontrol.ui.theme.NciMark(size = 40.dp)
@@ -220,10 +220,13 @@ fun UpdateSheet(vm: MainViewModel) {
                 }
             }
             val notes = when (val s = st) { is UpdateState.Available -> s.release.notes; is UpdateState.Downloading -> s.release.notes; is UpdateState.ReadyToInstall -> s.release.notes; else -> "" }
-            if (notes.isNotBlank()) GlassCard {
+            if (notes.isNotBlank()) GlassCard(Modifier.weight(1f, fill = false)) {
                 SectionTitle("Novedades")
                 Spacer(Modifier.height(6.dp))
-                Text(notes.take(1200), color = Nci.Pearl.copy(alpha = 0.85f), fontSize = 13.sp, lineHeight = 19.sp)
+                // Solo las novedades se desplazan: los botones quedan siempre a la vista.
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(UpdateChecker.plainNotes(notes), color = Nci.Pearl.copy(alpha = 0.85f), fontSize = 13.sp, lineHeight = 19.sp)
+                }
             }
             AnimatedContent(st, transitionSpec = { fadeIn().togetherWith(fadeOut()) }, contentKey = { it::class }, label = "upd") { s ->
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -71,3 +71,10 @@ class I18nAndTextTest {
         assertEquals("Película", np.title); assertEquals(PlayState.PAUSED, np.state)
     }
 }
+
+class PlainNotesTest {
+    @org.junit.Test fun stripsMarkdown() {
+        val out = com.nciautomation.tvcontrol.update.UpdateChecker.plainNotes("## 0.4.1\n- **Ventana** de `prueba`\n* otra")
+        org.junit.Assert.assertEquals("0.4.1\n• Ventana de prueba\n• otra", out)
+    }
+}

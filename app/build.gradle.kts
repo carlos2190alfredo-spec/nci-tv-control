@@ -13,8 +13,8 @@ android {
         applicationId = "com.nciautomation.tvcontrol"
         minSdk = 24
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.4.1"
+        versionCode = 8
+        versionName = "0.4.2"
     }
 
     buildTypes {
