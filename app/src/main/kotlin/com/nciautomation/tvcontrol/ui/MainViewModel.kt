@@ -359,7 +359,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun toggleMute() {
         val m = !(_volume.value?.second ?: false)
-        _volume.value = (_volume.value?.first ?: 0) to m
+        // Sin lectura de volumen (Roku, Fire TV…) solo se alterna: no se muestra un nivel inventado.
+        _volume.value?.let { _volume.value = it.first to m }
         act { it.setMute(m) }
     }
     fun channelUp() = act { it.channelUp() }

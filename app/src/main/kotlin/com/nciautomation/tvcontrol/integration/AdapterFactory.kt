@@ -4,7 +4,10 @@ import com.nciautomation.tvcontrol.core.DeviceSecrets
 import com.nciautomation.tvcontrol.core.TvAdapter
 import com.nciautomation.tvcontrol.core.TvProtocol
 import com.nciautomation.tvcontrol.integration.lg.LgCredentials
+import com.nciautomation.tvcontrol.integration.firetv.FireTvClient
 import com.nciautomation.tvcontrol.integration.lg.LgWebOsClient
+import com.nciautomation.tvcontrol.integration.roku.RokuEcpClient
+import com.nciautomation.tvcontrol.integration.samsung.SamsungTizenClient
 import okhttp3.OkHttpClient
 import javax.net.SocketFactory
 
@@ -21,6 +24,10 @@ object AdapterFactory {
 
     fun create(protocol: TvProtocol, ip: String, port: Int, d: Deps): TvAdapter? = when (protocol) {
         TvProtocol.LG_SSAP -> LgWebOsClient(ip, d.lgCredentials, d.http, log = d.log)
+        TvProtocol.ROKU_ECP -> RokuEcpClient(ip, port, d.http, d.log)
+        // 8002 (wss + token); el adaptador recurre solo a 8001 en modelos antiguos.
+        TvProtocol.SAMSUNG_WS -> SamsungTizenClient(ip, 8002, d.secrets, d.http, d.clientName, d.log)
+        TvProtocol.FIRE_TV_REST -> FireTvClient(ip, port, d.secrets, d.http, d.clientName, d.log)
         else -> null
     }
 }
