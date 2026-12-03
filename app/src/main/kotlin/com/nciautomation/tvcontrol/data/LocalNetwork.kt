@@ -38,22 +38,27 @@ class LocalNetwork(context: Context) {
     private val _generation = MutableStateFlow(0)
     val generation: StateFlow<Int> = _generation
 
+    private val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            cached = null; _online.value = true; _generation.value++
+        }
+        override fun onLost(network: Network) {
+            cached = null; _online.value = localNetwork() != null
+        }
+    }
+
     init {
         runCatching {
             val req = NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
                 .build()
-            cm.registerNetworkCallback(req, object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    cached = null; _online.value = true; _generation.value++
-                }
-                override fun onLost(network: Network) {
-                    cached = null; _online.value = localNetwork() != null
-                }
-            })
+            cm.registerNetworkCallback(req, callback)
         }
     }
+
+    /** Libera el aviso de red (para usos puntuales fuera de la app, p. ej. el apagado programado). */
+    fun close() { runCatching { cm.unregisterNetworkCallback(callback) } }
 
     @Suppress("DEPRECATION")
     fun localNetwork(): Network? = cm.allNetworks.firstOrNull {
@@ -62,6 +67,13 @@ class LocalNetwork(context: Context) {
     }
 
     fun isOnLocalNetwork(): Boolean = localNetwork() != null
+
+    /** IPv4 del teléfono en la red local (para la búsqueda profunda); null si no hay. */
+    fun localIpv4(): String? {
+        val n = localNetwork() ?: return null
+        return cm.getLinkProperties(n)?.linkAddresses?.map { it.address }
+            ?.firstOrNull { it is java.net.Inet4Address && !it.isLoopbackAddress }?.hostAddress
+    }
 
     /** Fábrica de sockets TCP enlazada a la red local (para protocolos TLS crudos). */
     fun socketFactory(): SocketFactory = NoDelaySocketFactory(localNetwork()?.socketFactory ?: SocketFactory.getDefault())

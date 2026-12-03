@@ -156,6 +156,12 @@ class InMemorySecrets : DeviceSecrets {
     override fun set(key: String, value: String?) { if (value == null) m.remove(key) else m[key] = value }
 }
 
+/** Estado de reproducción que informa el propio dispositivo (nunca se supone). */
+enum class PlayState { PLAYING, PAUSED, BUFFERING, STOPPED }
+
+/** Lo que el dispositivo dice que está reproduciendo ahora mismo. [title] puede ser null si el protocolo no lo entrega. */
+data class NowPlaying(val state: PlayState, val title: String? = null, val subtitle: String? = null)
+
 private fun unsupported(what: String): Result<Nothing> =
     Result.failure(UnsupportedOperationException("$what no está disponible en este dispositivo"))
 
@@ -173,6 +179,12 @@ interface TvAdapter {
     val features: Set<Feature>
     val liveVolume: StateFlow<Pair<Int, Boolean>?>? get() = null
     val liveForegroundApp: StateFlow<String?>? get() = null
+    /** Reproducción real (estado + título) cuando el protocolo la informa; null = el dispositivo no lo dice. */
+    val liveNowPlaying: StateFlow<NowPlaying?>? get() = null
+    /** true mientras la TV muestra un campo de texto enfocado (barra de búsqueda…), si el protocolo lo avisa. */
+    val liveKeyboardFocus: StateFlow<Boolean>? get() = null
+    /** false si el televisor está apagado o en reposo (se oculta «en pantalla»); null = no informa. */
+    val liveScreenOn: StateFlow<Boolean?>? get() = null
 
     suspend fun connect(): Result<Unit>
     fun close()
@@ -205,6 +217,10 @@ interface TvAdapter {
     suspend fun sendText(text: String): Result<Unit> = unsupported("El teclado")
     suspend fun deleteChars(count: Int): Result<Unit> = unsupported("Borrar")
     suspend fun sendEnter(): Result<Unit> = key(RemoteKey.OK)
+    /** Sustituye TODO el texto del campo de la TV por [text] (escritura en tiempo real). */
+    suspend fun setText(text: String): Result<Unit> = unsupported("El teclado")
+    /** Consulta puntual de la reproducción (para protocolos sin suscripción). */
+    suspend fun nowPlaying(): Result<NowPlaying?> = Result.success(null)
 
     suspend fun pointerMove(dx: Int, dy: Int): Result<Unit> = unsupported("El puntero")
     suspend fun pointerClick(): Result<Unit> = key(RemoteKey.OK)

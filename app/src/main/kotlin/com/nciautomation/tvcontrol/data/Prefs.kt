@@ -3,6 +3,8 @@ package com.nciautomation.tvcontrol.data
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import com.nciautomation.tvcontrol.ui.i18n.I18n
+import com.nciautomation.tvcontrol.ui.i18n.LanguagePref
 
 enum class ControlStyle { BUTTONS, JOYSTICK }
 
@@ -21,7 +23,15 @@ data class UiPrefs(
     val haptics: Boolean = true,
     /** Video de bienvenida al abrir la app. */
     val showIntro: Boolean = true,
+    /** Idioma de la interfaz: AUTO sigue el del teléfono. */
+    val language: LanguagePref = LanguagePref.AUTO,
+    /** Minutos sin tocar la app tras los que se atenúa la pantalla (0 = nunca). */
+    val dimMinutes: Int = 10,
 )
+
+/** Minutos sin actividad con la app abierta tras los que se deja que el teléfono se bloquee. */
+const val LOCK_AFTER_MINUTES = 20
+val DIM_OPTIONS = listOf(0, 5, 10, 15)
 
 /** Preferencias de interfaz y accesos directos de los botones de color (por televisor). */
 class Prefs(context: Context) {
@@ -37,8 +47,11 @@ class Prefs(context: Context) {
             scrollSpeed = sp.getFloat("scroll_speed", 1f),
             joystickSpeed = sp.getFloat("joy_speed", 1f),
             showIntro = sp.getBoolean("intro", true),
+            language = runCatching { LanguagePref.valueOf(sp.getString("lang", null) ?: "AUTO") }.getOrDefault(LanguagePref.AUTO),
+            dimMinutes = sp.getInt("dim_min", 10).let { if (it in DIM_OPTIONS) it else 10 },
         ),
     )
+    init { I18n.set(_ui.value.language) }
     val ui: StateFlow<UiPrefs> = _ui
 
     fun update(f: (UiPrefs) -> UiPrefs) {
@@ -46,7 +59,9 @@ class Prefs(context: Context) {
         sp.edit().putString("style", n.controlStyle.name).putBoolean("natural", n.naturalScroll)
             .putFloat("sens", n.sensitivity).putBoolean("haptics", n.haptics)
             .putBoolean("accel", n.pointerAccel).putFloat("scroll_speed", n.scrollSpeed)
-            .putFloat("joy_speed", n.joystickSpeed).putBoolean("intro", n.showIntro).apply()
+            .putFloat("joy_speed", n.joystickSpeed).putBoolean("intro", n.showIntro)
+            .putString("lang", n.language.name).putInt("dim_min", n.dimMinutes).apply()
+        I18n.set(n.language)
     }
 
     /** 4 ranuras (rojo, verde, amarillo, azul) → id de app de ESA TV, o null si no se ha elegido. */

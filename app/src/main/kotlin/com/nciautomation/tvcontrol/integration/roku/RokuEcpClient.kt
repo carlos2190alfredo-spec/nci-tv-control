@@ -207,6 +207,14 @@ class RokuEcpClient(
     override suspend fun foregroundApp(): Result<String?> =
         get("/query/active-app", RokuCapabilities.FOREGROUND).map { RokuXml.activeApp(it) }
 
+    /** Roku informa el estado del reproductor, pero no el título: se muestra el nombre de la app. */
+    override suspend fun nowPlaying(): Result<NowPlaying?> {
+        val player = get("/query/media-player", null).getOrElse { return Result.failure(it) }
+        val state = RokuXml.playerState(player) ?: return Result.success(null)
+        val name = get("/query/active-app", null).getOrNull()?.let(RokuXml::activeAppName)
+        return Result.success(NowPlaying(state, title = null, subtitle = name))
+    }
+
     override suspend fun listInputs(): Result<List<TvInput>> = get("/query/apps", RokuCapabilities.INPUTS).map { xml ->
         RokuXml.apps(xml).filter { it.type == "tvin" }.map { TvInput(it.id, it.name.ifEmpty { it.id }, connected = true) }
     }
@@ -344,6 +352,24 @@ internal object RokuXml {
     fun activeApp(xml: String): String? {
         val m = appRe.find(xml) ?: return null
         return attrs(m.groupValues[1])["id"]?.ifEmpty { null }
+    }
+
+    /** Nombre de la app en primer plano; null en la pantalla de inicio. */
+    fun activeAppName(xml: String): String? {
+        val m = appRe.find(xml) ?: return null
+        if (attrs(m.groupValues[1])["id"].isNullOrEmpty()) return null
+        return decode(m.groupValues[2]).trim().ifEmpty { null }
+    }
+
+    /** Estado de `/query/media-player` (`<player state="play">`); null si no hay reproductor activo. */
+    fun playerState(xml: String): PlayState? {
+        val m = Regex("<player\\b([^>]*)>").find(xml) ?: return null
+        return when (attrs(m.groupValues[1])["state"]?.lowercase()) {
+            "play" -> PlayState.PLAYING
+            "pause" -> PlayState.PAUSED
+            "buffer", "startup", "open" -> PlayState.BUFFERING
+            else -> null // none / close / desconocido: no se supone nada
+        }
     }
 
     private fun attrs(s: String): Map<String, String> =

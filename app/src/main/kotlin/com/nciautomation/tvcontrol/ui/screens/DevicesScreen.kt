@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import com.nciautomation.tvcontrol.ui.i18n.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,6 +112,18 @@ fun DevicesScreen(vm: MainViewModel) {
         }
         val fresh = found.filter { d -> saved.none { it.id == d.id || it.ip == d.ip } }
             .sortedWith(compareByDescending<DiscoveredTv> { it.supported }.thenByDescending { it.protocol.priority })
+        val deep by vm.deepScan.collectAsState()
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (deep != null) {
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Nci.Electric)
+                Text("Buscando en toda la red… ${deep!!.first}/${deep!!.second}", color = Nci.Subtle, fontSize = 12.sp)
+            } else if (!scanning) {
+                Column {
+                    Text("Búsqueda profunda", color = Nci.Sky, fontSize = 13.sp, modifier = Modifier.tap(vm::deepScan))
+                    Text("Revisa tu red completa si tu TV no aparece", color = Nci.Subtle, fontSize = 11.sp)
+                }
+            }
+        }
         if (fresh.isEmpty() && !scanning && saved.isNotEmpty()) {
             Text("No hay televisores nuevos. Comprueba que la TV esté encendida y en tu mismo Wi-Fi.", color = Nci.Subtle, fontSize = 13.sp)
         }
@@ -178,5 +191,5 @@ fun DevicesScreen(vm: MainViewModel) {
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), modifier, color = Nci.Subtle, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
+    Text(com.nciautomation.tvcontrol.ui.i18n.I18n.tr(text, com.nciautomation.tvcontrol.ui.i18n.LocalLang.current).uppercase(), modifier, color = Nci.Subtle, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
 }

@@ -12,7 +12,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import com.nciautomation.tvcontrol.ui.i18n.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,7 +120,7 @@ fun BottomDock(items: List<Pair<NciIcon, String>>, selected: Int, onSelect: (Int
                 Column(
                     Modifier.width(w).fillMaxHeight()
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (!sel) tick(); onSelect(i) }
-                        .semantics { contentDescription = label },
+                        .semantics { contentDescription = com.nciautomation.tvcontrol.ui.i18n.I18n.tr(label) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
                     NciIconView(icon, if (sel) Color.White else Nci.Subtle, size = 21.dp)
@@ -144,7 +144,7 @@ fun IconKey(
     Box(
         modifier.size(size).tap(onClick)
             .then(if (accent) Modifier.clip(CircleShape).background(Nci.Accent) else Modifier.glass(CircleShape))
-            .semantics { contentDescription = description },
+            .semantics { contentDescription = com.nciautomation.tvcontrol.ui.i18n.I18n.tr(description) },
         contentAlignment = Alignment.Center,
     ) { NciIconView(icon, if (accent) Color.White else tint, size = size * 0.42f) }
 }
@@ -226,12 +226,12 @@ fun SegmentedTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit,
 @Composable
 fun Rocker(label: String, value: String, onUp: () -> Unit, onDown: () -> Unit, upDesc: String, downDesc: String, modifier: Modifier = Modifier) {
     Column(modifier.width(68.dp).height(204.dp).glass(RoundedCornerShape(34.dp), strong = true), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.weight(1f).fillMaxWidth().tap(onUp).semantics { contentDescription = upDesc }, contentAlignment = Alignment.Center) { NciIconView(NciIcon.Plus, Nci.Pearl, size = 26.dp) }
+        Box(Modifier.weight(1f).fillMaxWidth().tap(onUp).semantics { contentDescription = com.nciautomation.tvcontrol.ui.i18n.I18n.tr(upDesc) }, contentAlignment = Alignment.Center) { NciIconView(NciIcon.Plus, Nci.Pearl, size = 26.dp) }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, color = Nci.Ice, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(label, color = Nci.Subtle, fontSize = 10.sp, letterSpacing = 1.sp)
         }
-        Box(Modifier.weight(1f).fillMaxWidth().tap(onDown).semantics { contentDescription = downDesc }, contentAlignment = Alignment.Center) { NciIconView(NciIcon.Minus, Nci.Pearl, size = 26.dp) }
+        Box(Modifier.weight(1f).fillMaxWidth().tap(onDown).semantics { contentDescription = com.nciautomation.tvcontrol.ui.i18n.I18n.tr(downDesc) }, contentAlignment = Alignment.Center) { NciIconView(NciIcon.Minus, Nci.Pearl, size = 26.dp) }
     }
 }
 
@@ -272,7 +272,7 @@ fun DPad(onKey: (RemoteKey) -> Unit, modifier: Modifier = Modifier) {
             drawCircle(Color.White.copy(alpha = 0.35f), r * 0.34f, style = Stroke(1.5f))
         }
         Box(
-            Modifier.fillMaxSize().semantics { contentDescription = "Cruceta de navegación" }.pointerInput(Unit) {
+            Modifier.fillMaxSize().semantics { contentDescription = com.nciautomation.tvcontrol.ui.i18n.I18n.tr("Cruceta de navegación") }.pointerInput(Unit) {
                 val w = this.size.width.toFloat(); val h = this.size.height.toFloat()
                 detectTapGestures(onPress = { o ->
                     val key = zone(o, Offset(w / 2f, h / 2f), w / 2f)

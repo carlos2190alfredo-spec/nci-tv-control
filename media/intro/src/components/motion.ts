@@ -1,7 +1,9 @@
 import { Easing, interpolate } from "remotion";
 export const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
+export const easeSine = Easing.bezier(0.37, 0, 0.63, 1); // sine in-out
 export const ease = Easing.bezier(0.22, 1, 0.36, 1); // easeOutQuint-like
 export const easeInOut = Easing.bezier(0.65, 0, 0.35, 1);
+// Todas las funciones trabajan en SEGUNDOS (t = frame / fps)
 export const ramp = (f: number, a: number, b: number, e = ease) => interpolate(f, [a, b], [0, 1], { ...clamp, easing: e });
 // Punto sobre la polilínea de la N (unidades del logo)
 const N_PTS: [number, number][] = [[42, 64], [42, 44], [66, 64], [66, 44]];

@@ -70,6 +70,11 @@ class LgWebOsClient(
     private val _liveForeground = MutableStateFlow<String?>(null)
     override val liveForegroundApp: StateFlow<String?> = _liveForeground
 
+    private val _kbFocus = MutableStateFlow(false)
+    override val liveKeyboardFocus: StateFlow<Boolean> = _kbFocus
+    private val _screenOn = MutableStateFlow<Boolean?>(null)
+    override val liveScreenOn: StateFlow<Boolean?> = _screenOn
+
     private val connectMutex = Mutex()
     private val pointerMutex = Mutex()
     private val seq = AtomicInteger()
@@ -122,6 +127,8 @@ class LgWebOsClient(
                     is SsapCodec.Incoming.Response -> when (m.id) {
                         SUB_VOLUME -> parseVolume(m.payload)?.let { _liveVolume.value = it }
                         SUB_FOREGROUND -> _liveForeground.value = m.payload.optString("appId").ifEmpty { null }
+                        SUB_IME -> m.payload.optJSONObject("currentWidget")?.let { _kbFocus.value = it.optBoolean("focus", false) }
+                        SUB_POWER -> parsePower(m.payload)?.let { _screenOn.value = it }
                         else -> pending.remove(m.id)?.complete(m)
                     }
                     is SsapCodec.Incoming.Error -> {
@@ -153,6 +160,9 @@ class LgWebOsClient(
             // Empuje en tiempo real: la TV avisa cada cambio de volumen y de app activa.
             ws.send(SsapCodec.subscribe(SUB_VOLUME, "ssap://audio/getVolume"))
             ws.send(SsapCodec.subscribe(SUB_FOREGROUND, "ssap://com.webos.applicationManager/getForegroundAppInfo"))
+            // Teclado remoto: la TV avisa cuando un campo de texto recibe/pierde el foco.
+            ws.send(SsapCodec.subscribe(SUB_IME, "ssap://com.webos.service.ime/registerRemoteKeyboard"))
+            ws.send(SsapCodec.subscribe(SUB_POWER, "ssap://com.webos.service.tvpower/power/getPowerState"))
             Result.success(Unit)
         } catch (e: TimeoutCancellationException) {
             ws.cancel()
@@ -372,6 +382,20 @@ class LgWebOsClient(
 
     override suspend fun setInput(id: String) = call("ssap://tv/switchInput", JSONObject().put("inputId", id))
 
+    /** true = pantalla encendida; false = apagada/en reposo; null = estado no reconocido. */
+    private fun parsePower(p: JSONObject): Boolean? {
+        val st = p.optString("state").ifEmpty { p.optString("processing") }.lowercase()
+        return when {
+            st.isEmpty() -> null
+            "active" == st || st == "on" -> true
+            "off" in st || "suspend" in st || "standby" in st -> false
+            else -> null
+        }
+    }
+
+    override suspend fun setText(text: String) =
+        call("ssap://com.webos.service.ime/insertText", JSONObject().put("text", text).put("replace", 1))
+
     override suspend fun sendText(text: String) =
         call("ssap://com.webos.service.ime/insertText", JSONObject().put("text", text).put("replace", 0))
     override suspend fun deleteChars(count: Int) =
@@ -407,6 +431,8 @@ class LgWebOsClient(
     private companion object {
         const val SUB_VOLUME = "sub_volume"
         const val SUB_FOREGROUND = "sub_foreground"
+        const val SUB_IME = "sub_ime"
+        const val SUB_POWER = "sub_power"
     }
 
     private fun sha256Hex(b: ByteArray): String =

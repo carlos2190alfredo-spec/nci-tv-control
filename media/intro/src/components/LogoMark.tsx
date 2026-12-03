@@ -1,30 +1,30 @@
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
-import { C, H, LOGO_CX, LOGO_CY, LOGO_SCALE, W } from "../brand/tokens";
-import { clamp, easeInOut, pointOnN, ramp } from "./motion";
+import { C, H, LOGO_CX, LOGO_CY, LOGO_SCALE, T, W } from "../brand/tokens";
+import { clamp, ease, easeInOut, easeSine, pointOnN, ramp } from "./motion";
 
 /**
  * El marco-pantalla se dibuja con trazo degradado; la N se traza de un solo gesto con una
  * cabeza de luz que viaja por ella; al terminar, el nodo aparece con resorte y emite ondas.
  */
 export const LogoMark: React.FC = () => {
-  const f = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const t = useCurrentFrame() / fps; // todo en segundos
 
-  const frameDraw = ramp(f, 6, 40, easeInOut);
-  const glassIn = ramp(f, 30, 56);
-  const nDraw = ramp(f, 34, 64, easeInOut);
-  const headVis = interpolate(f, [34, 38, 62, 68], [0, 1, 1, 0], clamp);
+  const frameDraw = ramp(t, T.frameDraw[0], T.frameDraw[1], easeInOut);
+  const glassIn = ramp(t, T.glassIn[0], T.glassIn[1], easeSine);
+  const nDraw = ramp(t, T.nDraw[0], T.nDraw[1], easeInOut);
+  const headVis = interpolate(t, [...T.head], [0, 1, 1, 0], clamp);
   const [hx, hy] = pointOnN(nDraw);
-  const node = spring({ frame: f - 62, fps, config: { damping: 11, stiffness: 170, mass: 0.7 } });
-  const halo = interpolate(f, [62, 72, 120], [0, 1, 0.7], clamp);
+  const node = spring({ frame: (t - T.nodeAt) * fps, fps, config: { damping: 13, stiffness: 90, mass: 0.9 } });
+  const breathe = 1 + 0.05 * Math.sin(((t - T.haloIn[1]) / 1.8) * Math.PI * 2);
+  const halo = interpolate(t, [T.haloIn[0], T.haloIn[1], 5.45], [0, 1, 0.8], { ...clamp, easing: easeSine }) * (t > T.haloIn[1] ? breathe : 1);
   const ring = (start: number) => {
-    const t = ramp(f, start, start + 34);
-    return { r: 4.6 + t * 26, o: (1 - t) * 0.55 * (t > 0 ? 1 : 0) };
+    const k = ramp(t, start, start + T.rippleLen, ease);
+    return { r: 4.6 + k * 28, o: (1 - k) * (1 - k) * 0.6 * (k > 0 ? 1 : 0) };
   };
-  const r1 = ring(64);
-  const r2 = ring(76);
+  const [r1, r2, r3] = T.ripples.map(ring);
   // Brillo que recorre el marco una vez terminado (barrido suave, una sola vez)
-  const sweep = ramp(f, 70, 104, easeInOut);
+  const sweep = ramp(t, T.sweep[0], T.sweep[1], easeInOut);
 
   const tx = LOGO_CX - 54 * LOGO_SCALE;
   const ty = LOGO_CY - 54 * LOGO_SCALE;
@@ -55,16 +55,13 @@ export const LogoMark: React.FC = () => {
           <stop offset="0.5" stopColor="#FFFFFF" stopOpacity="0.9" />
           <stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
         </linearGradient>
-        <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur stdDeviation="1.6" />
-        </filter>
       </defs>
       <g transform={`translate(${tx} ${ty}) scale(${LOGO_SCALE})`}>
         {/* Cristal del marco */}
         <rect x="30" y="32" width="48" height="44" rx="12" fill="url(#glass)" opacity={glassIn} />
         {/* Halo del trazo del marco */}
-        <rect x="30" y="32" width="48" height="44" rx="12" fill="none" stroke={C.blue} strokeWidth="4.5"
-          pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - frameDraw} filter="url(#soft)" opacity={frameDraw > 0.002 ? 0.55 : 0} />
+        <rect x="30" y="32" width="48" height="44" rx="12" fill="none" stroke={C.blue} strokeWidth="8.5" strokeLinecap="round"
+          pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - frameDraw} opacity={frameDraw > 0.002 ? 0.14 : 0} />
         {/* Marco */}
         <rect x="30" y="32" width="48" height="44" rx="12" fill="none" stroke="url(#fr)" strokeWidth="4.5"
           strokeLinecap="round" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - frameDraw} opacity={frameDraw > 0.002 ? 1 : 0} />
@@ -73,8 +70,8 @@ export const LogoMark: React.FC = () => {
           <rect x="30" y="32" width="48" height="44" rx="12" fill="none" stroke="url(#sweep)" strokeWidth="4.5" opacity={0.55} />
         ) : null}
         {/* N: halo + trazo */}
-        <path d="M42 64V44L66 64V44" fill="none" stroke={C.sky} strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round"
-          pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - nDraw} filter="url(#soft)" opacity={nDraw > 0.002 ? 0.6 : 0} />
+        <path d="M42 64V44L66 64V44" fill="none" stroke={C.sky} strokeWidth="10.5" strokeLinecap="round" strokeLinejoin="round"
+          pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - nDraw} opacity={nDraw > 0.002 ? 0.16 : 0} />
         <path d="M42 64V44L66 64V44" fill="none" stroke="#FFFFFF" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round"
           pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - nDraw} opacity={nDraw > 0.002 ? 1 : 0} />
         {/* Cabeza de luz */}
@@ -82,7 +79,8 @@ export const LogoMark: React.FC = () => {
         {/* Nodo: bloom, ondas, núcleo */}
         <circle cx="66" cy="44" r={20} fill="url(#bloom)" opacity={halo} />
         <circle cx="66" cy="44" r={r1.r} fill="none" stroke={C.sky} strokeWidth="0.9" opacity={r1.o} />
-        <circle cx="66" cy="44" r={r2.r} fill="none" stroke={C.ice} strokeWidth="0.6" opacity={r2.o * 0.8} />
+        <circle cx="66" cy="44" r={r2.r} fill="none" stroke={C.ice} strokeWidth="0.7" opacity={r2.o * 0.85} />
+        <circle cx="66" cy="44" r={r3.r} fill="none" stroke={C.sky} strokeWidth="0.55" opacity={r3.o * 0.7} />
         <g transform={`translate(66 44) scale(${node}) translate(-66 -44)`}>
           <circle cx="66" cy="44" r="8.5" fill={C.blue} fillOpacity=".28" />
           <circle cx="66" cy="44" r="4.6" fill={C.blue} />

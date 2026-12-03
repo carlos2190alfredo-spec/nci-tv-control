@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
-import androidx.compose.material3.Text
+import com.nciautomation.tvcontrol.ui.i18n.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,7 +30,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.nciautomation.tvcontrol.data.LOCK_AFTER_MINUTES
 import com.nciautomation.tvcontrol.ui.MainViewModel
+import com.nciautomation.tvcontrol.ui.i18n.I18n
+import com.nciautomation.tvcontrol.ui.i18n.LocalLang
 import com.nciautomation.tvcontrol.ui.Screen
 import com.nciautomation.tvcontrol.ui.screens.AmbientBackground
 import com.nciautomation.tvcontrol.ui.screens.DevicesScreen
@@ -45,6 +48,70 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() { super.onStart(); vm.onAppForeground() }
     override fun onStop() { vm.onAppBackground(); super.onStop() }
+
+    // ---- Atenuar y bloquear por inactividad (solo con la app abierta) ----
+    private val idleHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var lastActivity = android.os.SystemClock.elapsedRealtime()
+    private var lastNote = 0L
+    private var dimmed = false
+    private var released = false
+    /** Solo en compilaciones depurables (nunca en la versión publicada): acelera los minutos para poder probar el atenuado/bloqueo. */
+    private val msPerMinute: Long by lazy {
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+            getSharedPreferences("nci_debug", MODE_PRIVATE).getLong("ms_per_min", 60_000L) else 60_000L
+    }
+    private val tickMs get() = if (msPerMinute < 60_000L) 1_000L else 10_000L
+    private val idleTick = object : Runnable {
+        override fun run() { evaluateIdle(); idleHandler.postDelayed(this, tickMs) }
+    }
+
+    private fun setBrightness(v: Float) {
+        val lp = window.attributes; lp.screenBrightness = v; window.attributes = lp
+    }
+
+    /** La app mantiene la pantalla encendida (es un control remoto); tras dimMinutes baja el brillo y a los 20 min deja que el sistema bloquee. */
+    private fun evaluateIdle() {
+        val idle = android.os.SystemClock.elapsedRealtime() - lastActivity
+        val dimMs = vm.ui.value.dimMinutes * msPerMinute
+        if (idle >= LOCK_AFTER_MINUTES * msPerMinute) {
+            if (!released) {
+                released = true; dimmed = false
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                setBrightness(android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+            }
+        } else if (dimMs > 0 && idle >= dimMs && !dimmed && !released) {
+            dimmed = true; setBrightness(0.03f)
+        }
+    }
+
+    private fun userActivity() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        lastActivity = now
+        if (dimmed || released) {
+            dimmed = false; released = false
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            setBrightness(android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+        }
+        if (now - lastNote > 5_000) { lastNote = now; vm.noteActivity() }
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean { userActivity(); return super.dispatchTouchEvent(ev) }
+    override fun dispatchKeyEvent(ev: android.view.KeyEvent): Boolean { userActivity(); return super.dispatchKeyEvent(ev) }
+
+    override fun onResume() {
+        super.onResume()
+        lastActivity = android.os.SystemClock.elapsedRealtime(); dimmed = false; released = false
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setBrightness(android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+        idleHandler.removeCallbacks(idleTick); idleHandler.postDelayed(idleTick, tickMs)
+        vm.refreshSleep()
+    }
+
+    override fun onPause() {
+        idleHandler.removeCallbacks(idleTick)
+        setBrightness(android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+        super.onPause()
+    }
 
     private val askNotifications = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
 
@@ -80,6 +147,8 @@ class MainActivity : ComponentActivity() {
         // El video de bienvenida solo en un arranque en frío (no al girar la pantalla ni al volver).
         val playIntro = savedInstanceState == null && vm.ui.value.showIntro
         setContent {
+            val uiPrefs by vm.ui.collectAsState()
+            androidx.compose.runtime.CompositionLocalProvider(LocalLang provides I18n.resolve(uiPrefs.language)) {
             NciTheme {
                 var intro by rememberSaveable { mutableStateOf(playIntro) }
                 val screen by vm.screen.collectAsState()
@@ -118,6 +187,7 @@ class MainActivity : ComponentActivity() {
                     if (!intro) UpdateSheet(vm)
                     if (intro) IntroOverlay { intro = false }
                 }
+            }
             }
         }
     }

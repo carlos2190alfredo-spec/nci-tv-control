@@ -16,11 +16,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import com.nciautomation.tvcontrol.ui.i18n.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -72,7 +74,9 @@ fun RemoteScreen(vm: MainViewModel, tv: SavedTv?) {
                         else -> MoreTab(vm, tv)
                     }
                 }
-                BottomDock(TABS, tab, { tab = it }, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                val kbOpen by vm.keyboardVisible.collectAsState()
+                if (kbOpen) LiveKeyboard(vm)
+                else BottomDock(TABS, tab, { tab = it }, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             }
             // Pantalla completa solo para la primera conexión o vinculación; las caídas posteriores
             // se recuperan solas con el aviso no bloqueante.
@@ -132,24 +136,56 @@ private fun ReconnectBanner(conn: ConnectionState) {
     }
 }
 
-/** «En pantalla»: la app que la TV tiene abierta ahora mismo (en vivo). */
+/**
+ * «En pantalla» con datos reales del dispositivo:
+ *  - Reproduciendo / En pausa / Cargando solo cuando el propio dispositivo lo informa (Cast, Roku).
+ *  - LG, Samsung, Android TV y Fire TV no exponen el estado de reproducción de las apps de streaming:
+ *    ahí solo se muestra «Abierta en la TV» (sin ecualizador ni «reproduciendo»), que sí es cierto.
+ *  - TV en reposo → aviso de pantalla apagada. Nada abierto → no se muestra.
+ */
 @Composable
 private fun NowPlaying(vm: MainViewModel, onOpenApps: () -> Unit) {
     val fg by vm.foreground.collectAsState()
     val apps by vm.apps.collectAsState()
+    val np by vm.nowPlaying.collectAsState()
+    val screenOn by vm.screenOn.collectAsState()
     val app = fg?.let { id -> apps.firstOrNull { it.id == id } }
-    AnimatedVisibility(app != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-        val a = app ?: return@AnimatedVisibility
+    val asleep = screenOn == false
+    val visible = asleep || app != null || np != null
+    AnimatedVisibility(visible, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        val state = if (asleep) null else np?.state
+        val label = when {
+            asleep -> "TV EN REPOSO"
+            state == PlayState.PLAYING -> "REPRODUCIENDO"
+            state == PlayState.PAUSED -> "EN PAUSA"
+            state == PlayState.BUFFERING -> "CARGANDO"
+            else -> "ABIERTA EN LA TV"
+        }
+        val title = when {
+            asleep -> "Pantalla apagada"
+            !np?.title.isNullOrBlank() -> np?.title!!
+            else -> app?.title ?: np?.subtitle ?: ""
+        }
+        val sub = if (!asleep && !np?.title.isNullOrBlank()) (np?.subtitle ?: app?.title) else null
         Row(
             Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).fillMaxWidth().glass(RoundedCornerShape(20.dp)).tap(onOpenApps).padding(8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            AppIcon(a, vm, 38.dp)
-            Column(Modifier.weight(1f)) {
-                Text("EN PANTALLA", color = Nci.Subtle, fontSize = 9.5.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.SemiBold)
-                Text(a.title, color = Nci.Pearl, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (app != null && !asleep) AppIcon(app, vm, 38.dp)
+            else Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(Nci.Subtle.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+                NciIconView(if (asleep) NciIcon.Power else NciIcon.Play, Nci.Subtle, size = 18.dp)
             }
-            Equalizer()
+            Column(Modifier.weight(1f)) {
+                Text(label, color = Nci.Subtle, fontSize = 9.5.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.SemiBold)
+                Text(title, color = Nci.Pearl, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (sub != null) Text(sub, color = Nci.Subtle, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            when (state) {
+                PlayState.PLAYING -> Equalizer()
+                PlayState.PAUSED -> NciIconView(NciIcon.Pause, Nci.Subtle, size = 18.dp)
+                PlayState.BUFFERING -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Nci.Subtle)
+                else -> Unit
+            }
             Spacer(Modifier.width(6.dp))
         }
     }
@@ -162,6 +198,31 @@ private fun Equalizer() {
         listOf(520, 680, 430).forEachIndexed { i, d ->
             val h by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(d, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b$i")
             Box(Modifier.width(3.dp).fillMaxHeight(h).clip(RoundedCornerShape(50)).background(Nci.AuroraBrush))
+        }
+    }
+}
+
+/** Teclado en vivo: lo que se escribe aparece en la TV al instante; «Enter/Buscar» lo envía y cierra el teclado. */
+@Composable
+private fun LiveKeyboard(vm: MainViewModel) {
+    val text by vm.keyboardText.collectAsState()
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { focus.requestFocus(); kb?.show() }
+    Row(
+        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp)).background(Nci.Oled).glass(RoundedCornerShape(22.dp), strong = true).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedTextField(
+            text, vm::onKeyboardText,
+            Modifier.weight(1f).focusRequester(focus),
+            label = { Text("Escribir en la TV") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
+            keyboardActions = KeyboardActions(onSearch = { vm.submitKeyboard(); kb?.hide() }, onDone = { vm.submitKeyboard(); kb?.hide() }, onSend = { vm.submitKeyboard(); kb?.hide() }),
+        )
+        Box(Modifier.size(44.dp).clip(CircleShape).tap({ vm.closeKeyboard(); kb?.hide() }), contentAlignment = Alignment.Center) {
+            Text("✕", color = Nci.Subtle, fontSize = 18.sp)
         }
     }
 }
@@ -305,7 +366,7 @@ private fun ControlTab(vm: MainViewModel) {
                 Triple(NciIcon.Pause, MediaAction.PAUSE, "Pausar"), Triple(NciIcon.Stop, MediaAction.STOP, "Detener"),
                 Triple(NciIcon.Forward, MediaAction.FAST_FORWARD, "Adelantar"),
             ).forEach { (i, a, d) ->
-                Box(Modifier.size(52.dp).tap({ vm.media(a) }).semantics { contentDescription = d }, contentAlignment = Alignment.Center) { NciIconView(i, Nci.Pearl, size = 24.dp) }
+                Box(Modifier.size(52.dp).tap({ vm.media(a) }).semantics { contentDescription = com.nciautomation.tvcontrol.ui.i18n.I18n.tr(d) }, contentAlignment = Alignment.Center) { NciIconView(i, Nci.Pearl, size = 24.dp) }
             }
         }
 
@@ -555,6 +616,8 @@ private fun MoreTab(vm: MainViewModel, tv: SavedTv?) {
                 GhostButton("⌫", vm::deleteChar)
                 GhostButton("Enter", vm::enter)
             }
+            Spacer(Modifier.height(8.dp))
+            GhostButton("Escribir en vivo", vm::openKeyboard)
         }
         if (inputs.isNotEmpty()) GlassCard {
             SectionTitle("Entradas")
@@ -577,6 +640,9 @@ private fun MoreTab(vm: MainViewModel, tv: SavedTv?) {
             SettingSwitch("Desplazamiento natural", "Arrastrar hacia abajo sube la pantalla, como en el teléfono", ui.naturalScroll) { v -> vm.updatePrefs { it.copy(naturalScroll = v) } }
             SettingSwitch("Vibración al pulsar", null, ui.haptics) { v -> vm.updatePrefs { it.copy(haptics = v) } }
         }
+        SleepCard(vm, Feature.POWER_OFF in features)
+        ScreenCard(vm)
+        LanguageCard(vm)
         AppCard(vm)
         GlassCard {
             SectionTitle("Información")

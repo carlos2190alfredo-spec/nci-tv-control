@@ -258,12 +258,12 @@ class CastClient(
         }
         val app = st.optJSONArray("applications")?.optJSONObject(0)
         if (app == null) {
-            sessionId = null; transportId = null; mediaSessionId = null
+            sessionId = null; transportId = null; mediaSessionId = null; _nowPlaying.value = null
             _liveForeground.value = null; _foregroundName.value = null
         } else {
             sessionId = app.optString("sessionId").ifEmpty { null }
             val t = app.optString("transportId").ifEmpty { null }
-            if (t != transportId) mediaSessionId = null
+            if (t != transportId) { mediaSessionId = null; _nowPlaying.value = null }
             transportId = t
             val idle = app.optBoolean("isIdleScreen", false)
             _liveForeground.value = if (idle) null else app.optString("appId").ifEmpty { null }
@@ -272,9 +272,25 @@ class CastClient(
         mark(CastCapabilities.APP_FOREGROUND)
     }
 
+    private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
+    override val liveNowPlaying: StateFlow<NowPlaying?> = _nowPlaying
+
     private fun parseMediaStatus(p: JSONObject) {
         val st = p.optJSONArray("status")?.optJSONObject(0)
-        if (st == null) { mediaSessionId = null; return }
+        if (st == null) { mediaSessionId = null; _nowPlaying.value = null; return }
+        run {
+            val md = st.optJSONObject("media")?.optJSONObject("metadata")
+            val prev = _nowPlaying.value
+            val title = md?.optString("title")?.ifEmpty { null } ?: prev?.title
+            val sub = md?.optString("subtitle")?.ifEmpty { null } ?: md?.optString("artist")?.ifEmpty { null } ?: prev?.subtitle
+            _nowPlaying.value = when (st.optString("playerState")) {
+                "PLAYING" -> NowPlaying(PlayState.PLAYING, title, sub)
+                "PAUSED" -> NowPlaying(PlayState.PAUSED, title, sub)
+                "BUFFERING" -> NowPlaying(PlayState.BUFFERING, title, sub)
+                "IDLE" -> null
+                else -> prev
+            }
+        }
         if (st.has("mediaSessionId")) mediaSessionId = st.optInt("mediaSessionId")
         st.optString("playerState").ifEmpty { null }?.let { playerState = it }
         if (st.has("currentTime")) currentTime = st.optDouble("currentTime")

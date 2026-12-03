@@ -1,27 +1,28 @@
-import { AbsoluteFill, interpolate, useCurrentFrame } from "remotion";
-import { C, LOGO_CY } from "./brand/tokens";
+import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
+import { C, H, LOGO_CY, OUT_W, T, W } from "./brand/tokens";
 import { Background } from "./components/Background";
 import { LogoMark } from "./components/LogoMark";
 import { Wordmark } from "./components/Wordmark";
-import { clamp, easeInOut, ramp } from "./components/motion";
+import { clamp, easeInOut, easeSine, ramp } from "./components/motion";
 
-/** Apertura de 4 s «Signal Lock»: un solo plano con empuje de cámara lento. */
+/**
+ * Apertura de 6 s «Signal Lock» (60 fps). Un solo plano con empuje de cámara lento y continuo.
+ * El diseño vive en un lienzo lógico de 1080×1920 y se escala al tamaño real de render (720×1280).
+ */
 export const NciIntro: React.FC = () => {
-  const f = useCurrentFrame();
-  const push = interpolate(f, [0, 104], [1.0, 1.06], { ...clamp, easing: easeInOut });
-  // Salida: 104→114 se funde a OLED; 114–119 fondo puro (encaja con la ventana de la app).
-  const exit = ramp(f, 104, 114, easeInOut);
-  const exitScale = 1 + exit * 0.04;
+  const { fps } = useVideoConfig();
+  const t = useCurrentFrame() / fps;
+  const push = interpolate(t, [...T.push], [1.0, 1.07], { ...clamp, easing: easeSine });
+  const exit = ramp(t, T.exit[0], T.exit[1], easeInOut);
   return (
     <AbsoluteFill style={{ backgroundColor: C.oled }}>
-      <Background exit={exit} />
-      <AbsoluteFill style={{
-        transform: `scale(${push * exitScale})`, transformOrigin: `50% ${LOGO_CY}px`,
-        opacity: 1 - exit, filter: exit > 0 ? `blur(${exit * 6}px)` : undefined,
-      }}>
-        <LogoMark />
-        <Wordmark />
-      </AbsoluteFill>
+      <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, transformOrigin: "0 0", transform: `scale(${OUT_W / W})` }}>
+        <Background exit={exit} />
+        <AbsoluteFill style={{ transform: `scale(${push})`, transformOrigin: `50% ${LOGO_CY}px`, opacity: 1 - exit, willChange: "transform, opacity" }}>
+          <LogoMark />
+          <Wordmark />
+        </AbsoluteFill>
+      </div>
     </AbsoluteFill>
   );
 };

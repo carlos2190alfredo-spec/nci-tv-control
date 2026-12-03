@@ -8,6 +8,38 @@ APPS = [("netflix", "Netflix", (229, 9, 20)), ("youtube", "YouTube", (255, 0, 0)
         ("prime", "Prime Video", (0, 168, 225)), ("spotify", "Spotify", (30, 215, 96)), ("browser", "Navegador web", None),
         ("hidden", "App oculta", (1, 1, 1))]
 FOREGROUND = {"id": "youtube"}
+FIELD = {"text": "", "focus": False}
+POWER = {"state": "Active"}
+SUBS = []  # (writer, id, kind)
+
+
+def push(kind, payload):
+    for w, i, k in list(SUBS):
+        if k == kind:
+            try: w.write(frame(json.dumps({"type": "response", "id": i, "payload": dict(payload, returnValue=True)})))
+            except Exception: pass
+
+
+def set_focus(on):
+    FIELD["focus"] = on
+    if on: FIELD["text"] = ""
+    push("ime", {"currentWidget": {"focus": on, "contentType": "text"}})
+
+
+async def control(r, w):
+    """Puerto de control de pruebas (3001): focus1 | focus0 | power <Active|Screen Off|Suspend> | field"""
+    try:
+        while True:
+            line = (await r.readline()).decode().strip()
+            if not line: break
+            if line == "focus1": set_focus(True)
+            elif line == "focus0": set_focus(False)
+            elif line.startswith("power "):
+                POWER["state"] = line[6:]; push("power", {"state": POWER["state"]})
+            elif line.startswith("fg "): FOREGROUND["id"] = line[3:]
+            w.write((json.dumps(FIELD) + "\n").encode()); await w.drain()
+    except Exception: pass
+    w.close()
 
 
 def png(rgb, n=96):
@@ -67,6 +99,16 @@ async def handle(r, w):
                 w.write(frame(json.dumps({"type": "response", "id": m["id"], "payload": {"pairingType": "PROMPT", "returnValue": True}})))
                 await w.drain(); await asyncio.sleep(2.5)
                 w.write(frame(json.dumps({"type": "registered", "id": m["id"], "payload": {"client-key": "FAKE-KEY"}})))
+            elif m.get("type") == "subscribe":
+                u, i = m["uri"], m["id"]
+                kind = "ime" if u.endswith("registerRemoteKeyboard") else "power" if u.endswith("getPowerState") else None
+                print("sub", u)
+                if kind:
+                    SUBS.append((w, i, kind))
+                    p = {"returnValue": True}
+                    if kind == "ime": p["currentWidget"] = {"focus": FIELD["focus"]}
+                    else: p["state"] = POWER["state"]
+                    w.write(frame(json.dumps({"type": "response", "id": i, "payload": p})))
             elif m.get("type") == "request":
                 u, i, p = m["uri"], m["id"], {"returnValue": True}
                 print("req", u, m.get("payload"))
@@ -79,16 +121,21 @@ async def handle(r, w):
                 elif u.endswith("getForegroundAppInfo"): p["appId"] = FOREGROUND["id"]
                 elif u.endswith("system.launcher/launch"): FOREGROUND["id"] = m["payload"]["id"]
                 elif u.endswith("getExternalInputList"): p["devices"] = [{"id": "HDMI_1", "label": "HDMI 1", "connected": True}, {"id": "HDMI_2", "label": "Consola", "connected": False}]
+                elif u.endswith("ime/insertText"): FIELD["text"] = m["payload"]["text"] if m["payload"].get("replace") else FIELD["text"] + m["payload"]["text"]; print("FIELD:", repr(FIELD["text"]))
+                elif u.endswith("ime/deleteCharacters"): FIELD["text"] = FIELD["text"][:-m["payload"]["count"]]; print("FIELD:", repr(FIELD["text"]))
+                elif u.endswith("ime/sendEnterKey"): print("ENTER with field", repr(FIELD["text"])); set_focus(False)
                 elif u.endswith("getPointerInputSocket"): p["socketPath"] = "ws://10.0.2.2:3000/pointer"
                 elif u.endswith("getCurrentSWInformation"): p.update({"model_name": "OLED55C1PSA (SIMULADA)", "product_name": "webOS TV", "major_ver": "5", "minor_ver": "4.1"})
                 w.write(frame(json.dumps({"type": "response", "id": i, "payload": p})))
             await w.drain()
     except Exception:
         pass
+    SUBS[:] = [x for x in SUBS if x[0] is not w]
     w.close()
 
 
 async def main():
+    await asyncio.start_server(control, "127.0.0.1", 3001)
     s = await asyncio.start_server(handle, "0.0.0.0", 3000)
     print("TV LG simulada en :3000")
     async with s: await s.serve_forever()

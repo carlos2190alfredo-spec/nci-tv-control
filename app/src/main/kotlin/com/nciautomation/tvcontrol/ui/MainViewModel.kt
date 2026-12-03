@@ -24,6 +24,7 @@ import com.nciautomation.tvcontrol.security.SecretStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
@@ -31,6 +32,8 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -93,6 +96,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
 
+    // ---- Estado real de reproducción / pantalla (solo lo que el propio dispositivo informa) ----
+    private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
+    /** null = el dispositivo no informa (o no hay reproducción). Nunca se supone «reproduciendo». */
+    val nowPlaying: StateFlow<NowPlaying?> = _nowPlaying
+    private val _screenOn = MutableStateFlow<Boolean?>(null)
+    /** false = la TV está en reposo / pantalla apagada; null = desconocido. */
+    val screenOn: StateFlow<Boolean?> = _screenOn
+
+    // ---- Apagado automático de la TV ----
+    private val _sleep = MutableStateFlow(com.nciautomation.tvcontrol.data.TvSleepTimer.state(app))
+    val sleep: StateFlow<com.nciautomation.tvcontrol.data.SleepState> = _sleep
+    fun refreshSleep() { _sleep.value = com.nciautomation.tvcontrol.data.TvSleepTimer.state(getApplication()) }
+    fun startSleep(mode: com.nciautomation.tvcontrol.data.SleepMode, minutes: Int) {
+        val tv = session ?: return
+        _sleep.value = com.nciautomation.tvcontrol.data.TvSleepTimer.start(getApplication(), tv.id, mode, minutes)
+    }
+    fun cancelSleep() { com.nciautomation.tvcontrol.data.TvSleepTimer.cancel(getApplication()); refreshSleep(); say("Apagado programado cancelado") }
+    fun canExactAlarms() = com.nciautomation.tvcontrol.data.TvSleepTimer.canExact(getApplication())
+    /** Modo «por inactividad»: cada toque del usuario en el control retrasa el apagado. */
+    fun noteActivity() {
+        val tv = session ?: return
+        if (_sleep.value.mode != com.nciautomation.tvcontrol.data.SleepMode.IDLE) return
+        com.nciautomation.tvcontrol.data.TvSleepTimer.touch(getApplication(), tv.id)?.let { _sleep.value = it }
+    }
+
+    // ---- Teclado en vivo ----
+    private val _kbVisible = MutableStateFlow(false)
+    val keyboardVisible: StateFlow<Boolean> = _kbVisible
+    private val _kbText = MutableStateFlow("")
+    val keyboardText: StateFlow<String> = _kbText
+    private val kbLock = Mutex()
+    private val kbQueue = Channel<String>(Channel.CONFLATED)
+    /** Última cadena que la TV ya tiene (para enviar solo la diferencia cuando no hay «reemplazar todo»). */
+    private var kbSent = ""
+    private var kbReplaceSupported: Boolean? = null
+    private var kbDismissedForFocus = false
+
     private var engine: SessionEngine? = null
     private var session: SavedTv? = null
     private val sessionJobs = mutableListOf<Job>()
@@ -106,7 +146,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun consumeMessage() { _message.value = null }
-    private fun say(m: String) { _message.value = m }
+    private fun say(m: String) { _message.value = com.nciautomation.tvcontrol.ui.i18n.I18n.tr(m) }
 
     // ---------- descubrimiento (SSDP + mDNS en paralelo) ----------
 
@@ -127,6 +167,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 net.releaseMulticast()
                 _scanning.value = false
             }
+        }
+    }
+
+    private val _deep = MutableStateFlow<Pair<Int, Int>?>(null)
+    /** Progreso (hechos, total) de la búsqueda profunda; null si no está en curso. */
+    val deepScan: StateFlow<Pair<Int, Int>?> = _deep
+    private var deepJob: Job? = null
+
+    /** Búsqueda profunda a petición del usuario: recorre la /24 de su propia red buscando puertos de control. */
+    fun deepScan() {
+        if (deepJob?.isActive == true) return
+        val me = net.localIpv4()
+        val hosts = me?.let(com.nciautomation.tvcontrol.discovery.SubnetSweep::hosts).orEmpty()
+        if (hosts.isEmpty()) { say("Conéctate a la red Wi-Fi del televisor"); return }
+        deepJob = viewModelScope.launch {
+            _deep.value = 0 to hosts.size
+            try {
+                com.nciautomation.tvcontrol.discovery.SubnetSweep.sweep(hosts, onProgress = { d, t -> _deep.value = d to t }) { ip, brand, proto ->
+                    viewModelScope.launch(Dispatchers.Main) {
+                        onFound(DiscoveredTv("ip:$ip", ip, "${brand.label} · $ip", null, null, brand, protocol = proto, source = "Búsqueda profunda"))
+                    }
+                }
+            } finally { _deep.value = null }
         }
     }
 
@@ -212,6 +275,72 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         adapterJobs += viewModelScope.launch { a.capabilities.collect { _caps.value = it } }
         a.liveVolume?.let { f -> adapterJobs += viewModelScope.launch { f.collect { v -> if (v != null) _volume.value = v } } }
         a.liveForegroundApp?.let { f -> adapterJobs += viewModelScope.launch { f.collect { id -> if (id != null) onForegroundApp(id) } } }
+        a.liveNowPlaying?.let { f -> adapterJobs += viewModelScope.launch { f.collect { _nowPlaying.value = it } } }
+        a.liveScreenOn?.let { f -> adapterJobs += viewModelScope.launch { f.collect { on -> _screenOn.value = on; if (on == false) _nowPlaying.value = null } } }
+        a.liveKeyboardFocus?.let { f ->
+            adapterJobs += viewModelScope.launch {
+                f.collect { focused ->
+                    if (focused) { if (!kbDismissedForFocus) openKeyboard() }
+                    else { kbDismissedForFocus = false; closeKeyboard() }
+                }
+            }
+        }
+        kbReplaceSupported = null
+        adapterJobs += viewModelScope.launch { for (t in kbQueue) kbLock.withLock { pushText(a, t) } }
+        if (a.liveNowPlaying == null) {
+            // Sin aviso en vivo (p. ej. Roku): se consulta el estado real cada 3 s; los que no lo soportan responden null sin red.
+            adapterJobs += viewModelScope.launch {
+                while (true) {
+                    delay(3_000)
+                    if (_conn.value != ConnectionState.Connected || _screenOn.value == false) continue
+                    a.nowPlaying().onSuccess { _nowPlaying.value = it }
+                }
+            }
+        }
+    }
+
+    // ---------- teclado en vivo ----------
+
+    fun openKeyboard() { kbSent = ""; _kbText.value = ""; _kbVisible.value = true }
+
+    /** Cierra el teclado de la app; si la TV sigue con el campo enfocado no se vuelve a abrir solo hasta que lo suelte. */
+    fun closeKeyboard() {
+        if (_kbVisible.value && (engine?.adapter?.liveKeyboardFocus?.value == true)) kbDismissedForFocus = true
+        _kbVisible.value = false; _kbText.value = ""; kbSent = ""
+    }
+
+    /** Cada cambio del cuadro de texto se refleja en la TV al instante (se agrupan los cambios más rápidos que la red). */
+    fun onKeyboardText(t: String) {
+        _kbText.value = t
+        kbQueue.trySend(t)
+    }
+
+    /** «Enter» del teclado de la app: envía lo pendiente, pulsa Enter en la TV y cierra el teclado. */
+    fun submitKeyboard() {
+        val a = engine?.adapter ?: return
+        val t = _kbText.value
+        viewModelScope.launch {
+            kbLock.withLock {
+                pushText(a, t)
+                a.sendEnter().onFailure { engine?.commandFailed(it) }
+            }
+        }
+        closeKeyboard()
+    }
+
+    private suspend fun pushText(a: TvAdapter, text: String) {
+        if (text == kbSent) return
+        if (kbReplaceSupported != false) {
+            val r = a.setText(text)
+            if (r.isSuccess) { kbReplaceSupported = true; kbSent = text; return }
+            if (r.exceptionOrNull() is UnsupportedOperationException) kbReplaceSupported = false
+            else { engine?.commandFailed(r.exceptionOrNull()!!); return }
+        }
+        // Sin «reemplazar todo»: se envía solo la diferencia (borrar lo que sobra + escribir lo nuevo).
+        val (del, add) = textDiff(kbSent, text)
+        if (del > 0 && a.deleteChars(del).isFailure) return
+        if (add.isNotEmpty() && a.sendText(add).isFailure) return
+        kbSent = text
     }
 
     private suspend fun onConnected(tv: SavedTv, a: TvAdapter, first: Boolean, saveOnConnect: Boolean) {
@@ -303,6 +432,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         engine?.close(); engine = null
         session = null
         _apps.value = emptyList(); _appsVerified.value = true; _foreground.value = null; _favorites.value = emptyList()
+        _nowPlaying.value = null; _screenOn.value = null; _kbVisible.value = false; _kbText.value = ""; kbSent = ""; kbDismissedForFocus = false
         _inputs.value = emptyList(); _volume.value = null; _info.value = null; _caps.value = emptyMap(); _features.value = emptySet()
         _shortcuts.value = (0..3).map { Shortcut(it, null) }
         _conn.value = ConnectionState.Disconnected; _latency.value = null

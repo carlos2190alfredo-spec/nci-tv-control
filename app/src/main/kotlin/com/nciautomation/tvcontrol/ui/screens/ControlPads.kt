@@ -7,7 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
+import com.nciautomation.tvcontrol.ui.i18n.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,7 +77,7 @@ fun Joystick(onKey: (RemoteKey) -> Unit, modifier: Modifier = Modifier, speed: F
             modifier = Modifier.offset(x = maxWidth / 2 * knobX.value, y = maxHeight / 2 * knobY.value))
 
         Box(
-            Modifier.fillMaxSize().semantics { contentDescription = "Joystick de navegación. Toca para OK" }.pointerInput(Unit) {
+            Modifier.fillMaxSize().semantics { contentDescription = com.nciautomation.tvcontrol.ui.i18n.I18n.tr("Joystick de navegación. Toca para OK") }.pointerInput(Unit) {
                 val radius = min(size.width, size.height) / 2f
                 val center = Offset(size.width / 2f, size.height / 2f)
                 awaitEachGesture {

@@ -17,7 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
+import com.nciautomation.tvcontrol.ui.i18n.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -63,7 +63,7 @@ fun NciSlider(
     val done by rememberUpdatedState(onDone)
     val frac = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
     Box(
-        modifier.height(40.dp).semantics { contentDescription = description }.pointerInput(range, steps) {
+        modifier.height(40.dp).semantics { contentDescription = com.nciautomation.tvcontrol.ui.i18n.I18n.tr(description) }.pointerInput(range, steps) {
             fun valueAt(x: Float): Float {
                 val f = ((x - 14.dp.toPx()) / (size.width - 28.dp.toPx())).coerceIn(0f, 1f)
                 var v = range.start + f * (range.endInclusive - range.start)
@@ -177,7 +177,7 @@ fun AppCard(vm: MainViewModel) {
             if (st is UpdateState.Available || st is UpdateState.ReadyToInstall || st is UpdateState.Downloading) PrimaryButton("Ver", vm.updates::show)
             else GhostButton("Buscar", { vm.updates.check(manual = true) }, enabled = st !is UpdateState.Checking)
         }
-        SettingSwitch("Video de bienvenida", "Animación de 4 s al abrir la app", ui.showIntro) { v -> vm.updatePrefs { it.copy(showIntro = v) } }
+        SettingSwitch("Video de bienvenida", "Animación de 6 s al abrir la app", ui.showIntro) { v -> vm.updatePrefs { it.copy(showIntro = v) } }
     }
 }
 
@@ -258,6 +258,101 @@ fun UpdateSheet(vm: MainViewModel) {
                     }
                 }
             }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- idioma, pantalla y apagado de la TV (v0.4.0)
+
+/** Más › Idioma: automático (el del teléfono), español o inglés. */
+@Composable
+fun LanguageCard(vm: MainViewModel) {
+    val ui by vm.ui.collectAsState()
+    GlassCard {
+        SectionTitle("Idioma")
+        Spacer(Modifier.height(8.dp))
+        val prefs = com.nciautomation.tvcontrol.ui.i18n.LanguagePref.entries
+        SegmentedTabs(listOf("Auto", "Español", "English"), prefs.indexOf(ui.language), onSelect = { i -> vm.updatePrefs { it.copy(language = prefs[i]) } })
+        if (ui.language == com.nciautomation.tvcontrol.ui.i18n.LanguagePref.AUTO) {
+            Spacer(Modifier.height(6.dp))
+            Text("Automático (idioma del teléfono)", color = Nci.Subtle, fontSize = 11.sp)
+        }
+    }
+}
+
+/** Más › Pantalla del teléfono: atenúa tras 5/10/15 min sin tocar y deja que se bloquee a los 20 min. */
+@Composable
+fun ScreenCard(vm: MainViewModel) {
+    val ui by vm.ui.collectAsState()
+    val opts = com.nciautomation.tvcontrol.data.DIM_OPTIONS
+    GlassCard {
+        SectionTitle("Pantalla del teléfono")
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "Con la app abierta, baja el brillo tras un rato sin tocar. El teléfono se bloquea a los 20 min sin actividad.",
+            color = Nci.Subtle, fontSize = 11.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text("Atenuar la pantalla", color = Nci.Pearl, fontSize = 14.sp)
+        Spacer(Modifier.height(6.dp))
+        SegmentedTabs(opts.map { if (it == 0) "Nunca" else "$it min" }, opts.indexOf(ui.dimMinutes).coerceAtLeast(0), onSelect = { i -> vm.updatePrefs { it.copy(dimMinutes = opts[i]) } })
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Bloqueo del teléfono", Modifier.weight(1f), color = Nci.Pearl, fontSize = 14.sp)
+            Text("A los 20 min sin actividad", color = Nci.Ice, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+private val SLEEP_PRESETS = listOf(15, 30, 45, 60, 120)
+private fun presetLabel(m: Int) = if (m >= 60) "${m / 60} h" else "$m min"
+
+/** Más › Apagado automático de la TV: por inactividad o por temporizador. */
+@Composable
+fun SleepCard(vm: MainViewModel, canPowerOff: Boolean) {
+    val sleep by vm.sleep.collectAsState()
+    val ctx = LocalContext.current
+    var mode by remember { mutableIntStateOf(if (sleep.mode == com.nciautomation.tvcontrol.data.SleepMode.TIMER) 1 else 0) }
+    var preset by remember { mutableIntStateOf(SLEEP_PRESETS.indexOf(sleep.minutes).takeIf { it >= 0 } ?: 1) }
+    LaunchedEffect(Unit) { while (true) { vm.refreshSleep(); kotlinx.coroutines.delay(15_000) } }
+    GlassCard {
+        SectionTitle("Apagado automático de la TV")
+        Spacer(Modifier.height(2.dp))
+        if (!canPowerOff) {
+            Text("Esta TV no se puede apagar por red.", color = Nci.Subtle, fontSize = 12.sp)
+            return@GlassCard
+        }
+        Text("La TV se apagará aunque cierres la app. Necesita que el teléfono siga en el mismo Wi-Fi.", color = Nci.Subtle, fontSize = 11.sp)
+        Spacer(Modifier.height(10.dp))
+        SegmentedTabs(listOf("Por inactividad", "Temporizador"), mode, onSelect = { mode = it })
+        Spacer(Modifier.height(8.dp))
+        Text(if (mode == 0) "Apagar la TV tras no usar el control durante…" else "Apagar la TV en…", color = Nci.Pearl, fontSize = 14.sp)
+        Spacer(Modifier.height(6.dp))
+        SegmentedTabs(SLEEP_PRESETS.map(::presetLabel), preset, onSelect = { preset = it })
+        Spacer(Modifier.height(10.dp))
+        if (sleep.mode != com.nciautomation.tvcontrol.data.SleepMode.OFF) {
+            val at = remember(sleep.dueAtMs) { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(sleep.dueAtMs)) }
+            Text("Se apagará a las $at", color = Nci.Ok, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PrimaryButton("Programar", {
+                vm.startSleep(if (mode == 0) com.nciautomation.tvcontrol.data.SleepMode.IDLE else com.nciautomation.tvcontrol.data.SleepMode.TIMER, SLEEP_PRESETS[preset])
+            })
+            if (sleep.mode != com.nciautomation.tvcontrol.data.SleepMode.OFF) GhostButton("Cancelar apagado", vm::cancelSleep)
+        }
+        if (!vm.canExactAlarms()) {
+            Spacer(Modifier.height(8.dp))
+            Text("Para que apague a la hora exacta, permite «Alarmas y recordatorios». Sin eso puede tardar unos minutos más.", color = Nci.Subtle, fontSize = 11.sp)
+            Spacer(Modifier.height(6.dp))
+            GhostButton("Permitir alarmas exactas", {
+                runCatching {
+                    ctx.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:" + ctx.packageName))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            })
         }
     }
 }

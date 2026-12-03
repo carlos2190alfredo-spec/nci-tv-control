@@ -10,7 +10,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import com.nciautomation.tvcontrol.ui.i18n.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,7 +80,7 @@ fun TouchpadSurface(
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(
             Modifier.weight(1f).fillMaxHeight().glass(RoundedCornerShape(30.dp), strong = true)
-                .semantics { contentDescription = "Touchpad. Dos dedos, o doble toque arriba o abajo, o doble toque y arrastrar, para desplazar" }
+                .semantics { contentDescription = com.nciautomation.tvcontrol.ui.i18n.I18n.tr("Touchpad. Dos dedos, o doble toque arriba o abajo, o doble toque y arrastrar, para desplazar") }
                 .pointerInput(Unit) {
                     val stepPx = 44.dp.toPx()
                     val scrollStepPx = 56.dp.toPx()
@@ -203,7 +203,7 @@ private fun ScrollRail(modifier: Modifier, pointer: Boolean, natural: Boolean, s
     val nat by rememberUpdatedState(natural)
     val spd by rememberUpdatedState(speed)
     Box(
-        modifier.glass(RoundedCornerShape(26.dp)).semantics { contentDescription = "Riel de desplazamiento" }
+        modifier.glass(RoundedCornerShape(26.dp)).semantics { contentDescription = com.nciautomation.tvcontrol.ui.i18n.I18n.tr("Riel de desplazamiento") }
             .pointerInput(pointer) {
                 val step = 40.dp.toPx()
                 var acc = 0f

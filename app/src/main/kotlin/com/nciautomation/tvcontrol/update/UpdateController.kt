@@ -20,6 +20,7 @@ sealed interface UpdateState {
 
 /** Estado de actualización observable por la interfaz. */
 class UpdateController(context: Context, private val scope: CoroutineScope) {
+    private val app = context.applicationContext
     private val checker = UpdateChecker(context)
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state
@@ -68,7 +69,12 @@ class UpdateController(context: Context, private val scope: CoroutineScope) {
         job = scope.launch {
             _state.value = UpdateState.Downloading(r, 0f)
             checker.download(r) { p -> _state.value = UpdateState.Downloading(r, p) }
-                .onSuccess { _state.value = UpdateState.ReadyToInstall(r, it) }
+                .onSuccess { apk ->
+                    when (val v = ApkVerifier.verify(app, apk)) {
+                        ApkVerifier.Verdict.Ok -> _state.value = UpdateState.ReadyToInstall(r, apk)
+                        is ApkVerifier.Verdict.Rejected -> { apk.delete(); _state.value = UpdateState.Error(v.reason, r) }
+                    }
+                }
                 .onFailure { _state.value = UpdateState.Error(it.message ?: "La descarga falló", r) }
         }
     }

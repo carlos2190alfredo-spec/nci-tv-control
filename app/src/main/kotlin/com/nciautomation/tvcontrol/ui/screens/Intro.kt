@@ -12,7 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
+import com.nciautomation.tvcontrol.ui.i18n.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,7 +25,7 @@ import com.nciautomation.tvcontrol.ui.theme.Nci
 import kotlinx.coroutines.delay
 
 /**
- * Video de bienvenida (4 s, res/raw/nci_intro.mp4, sin audio).
+ * Video de bienvenida (6 s, 60 fps, res/raw/nci_intro.mp4, sin audio).
  * - TextureView (no SurfaceView) para poder fundirlo con la interfaz.
  * - Recorte centrado: llena cualquier pantalla sin deformar; el contenido está dentro de la zona segura.
  * - Toque = saltar. Si el video no se puede reproducir, se cierra al instante (nunca bloquea la app).
@@ -42,12 +42,12 @@ fun IntroOverlay(onFinished: () -> Unit) {
             finish()
         }
     }
-    // Red de seguridad: si el reproductor no arranca en 2,5 s se salta; si arrancó, se cierra
+    // Red de seguridad: si el reproductor no arranca en 3,5 s se salta; si arrancó, se cierra
     // como mucho 1,5 s después de su duración. Nunca deja la app bloqueada.
     var startedAt by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(startedAt) {
         val st = startedAt
-        if (st == null) { delay(2_500); if (startedAt == null) done = true } else { delay(INTRO_MS + 1_500); done = true }
+        if (st == null) { delay(3_500); if (startedAt == null) done = true } else { delay(INTRO_MS + 1_500); done = true }
     }
 
     Box(
@@ -63,16 +63,30 @@ fun IntroOverlay(onFinished: () -> Unit) {
                     isOpaque = false
                     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                         override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                            val mp = runCatching { MediaPlayer.create(ctx, R.raw.nci_intro) }.getOrNull()
+                            // Preparación asíncrona: el decodificador se abre fuera del hilo de la interfaz
+                            // y la reproducción arranca solo cuando el primer fotograma está listo (sin tirones).
+                            val surface = Surface(st)
+                            val mp = runCatching {
+                                MediaPlayer().also { m ->
+                                    ctx.resources.openRawResourceFd(R.raw.nci_intro).use { afd ->
+                                        m.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                                    }
+                                    m.setSurface(surface)
+                                    m.setVolume(0f, 0f)
+                                    m.isLooping = false
+                                    m.setOnVideoSizeChangedListener { _, vw, vh -> centerCrop(this@apply, vw, vh, width, height) }
+                                    m.setOnCompletionListener { done = true }
+                                    m.setOnErrorListener { _, _, _ -> done = true; true }
+                                    m.setOnPreparedListener { p ->
+                                        centerCrop(this@apply, p.videoWidth, p.videoHeight, width, height)
+                                        p.start()
+                                        startedAt = System.currentTimeMillis()
+                                    }
+                                }
+                            }.getOrNull()
                             if (mp == null) { done = true; return }
                             player = mp
-                            mp.setSurface(Surface(st))
-                            mp.setVolume(0f, 0f)
-                            centerCrop(this@apply, mp.videoWidth, mp.videoHeight, w, h)
-                            mp.setOnCompletionListener { done = true }
-                            mp.setOnErrorListener { _, _, _ -> done = true; true }
-                            mp.start()
-                            startedAt = System.currentTimeMillis()
+                            runCatching { mp.prepareAsync() }.onFailure { done = true }
                         }
                         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
                             player?.let { centerCrop(this@apply, it.videoWidth, it.videoHeight, w, h) }
@@ -90,7 +104,7 @@ fun IntroOverlay(onFinished: () -> Unit) {
     }
 }
 
-private const val INTRO_MS = 4_000L
+private const val INTRO_MS = 6_000L
 
 private fun centerCrop(v: TextureView, vw: Int, vh: Int, w: Int, h: Int) {
     if (vw <= 0 || vh <= 0 || w <= 0 || h <= 0) return

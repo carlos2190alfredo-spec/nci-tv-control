@@ -13,8 +13,8 @@ android {
         applicationId = "com.nciautomation.tvcontrol"
         minSdk = 24
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.3.1"
+        versionCode = 6
+        versionName = "0.4.0"
     }
 
     buildTypes {
@@ -22,6 +22,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Sin clave de publicación propia (no se crean claves sin permiso del dueño): se firma con la clave de
+            // depuración estándar de Android, la MISMA con la que están firmadas las versiones ya instaladas, de modo que
+            // las actualizaciones sigan instalándose encima. La compilación release NO es depurable (isDebuggable = false).
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

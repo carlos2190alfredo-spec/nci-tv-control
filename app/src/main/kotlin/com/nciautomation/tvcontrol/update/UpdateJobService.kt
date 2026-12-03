@@ -71,9 +71,11 @@ class UpdateJobService : JobService() {
 
         private fun notify(ctx: Context, checker: UpdateChecker, r: AppRelease) {
             if (!canNotify(ctx) || checker.wasNotified(r.version)) return
+            com.nciautomation.tvcontrol.ui.i18n.I18n.init(ctx)
+            val tr = { s: String -> com.nciautomation.tvcontrol.ui.i18n.I18n.tr(s) }
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Actualizaciones", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Avisa cuando hay una nueva versión de NCI TV Control"
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, tr("Actualizaciones"), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = tr("Avisa cuando hay una nueva versión de NCI TV Control")
             })
             val open = PendingIntent.getActivity(
                 ctx, 0,
@@ -82,9 +84,9 @@ class UpdateJobService : JobService() {
             )
             val n = NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
-                .setContentTitle("NCI TV Control ${r.version} disponible")
-                .setContentText("Toca para ver las novedades y actualizar.")
-                .setStyle(NotificationCompat.BigTextStyle().bigText(r.notes.take(300).ifBlank { "Toca para ver las novedades y actualizar." }))
+                .setContentTitle(tr("NCI TV Control ${r.version} disponible"))
+                .setContentText(tr("Toca para ver las novedades y actualizar."))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(r.notes.take(300).ifBlank { tr("Toca para ver las novedades y actualizar.") }))
                 .setContentIntent(open).setAutoCancel(true).setColor(0xFF2F7BFF.toInt())
                 .build()
             nm.notify(JOB_ID, n)

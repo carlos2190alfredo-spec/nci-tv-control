@@ -1,12 +1,14 @@
-import { AbsoluteFill, interpolate, useCurrentFrame } from "remotion";
-import { C, H, W } from "../brand/tokens";
-import { clamp, ramp } from "./motion";
+import { interpolate, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill } from "remotion";
+import { C, H, SECONDS, T, W } from "../brand/tokens";
+import { clamp, easeSine, ramp } from "./motion";
 
-/** Fondo OLED con dos resplandores ambientales (azul y aurora) que respiran lentamente. */
+/** Fondo OLED con dos resplandores ambientales (radial-gradient, sin blur) que derivan muy despacio. */
 export const Background: React.FC<{ exit: number }> = ({ exit }) => {
-  const f = useCurrentFrame();
-  const inA = ramp(f, 2, 34);
-  const drift = interpolate(f, [0, 120], [0, 1], clamp);
+  const { fps } = useVideoConfig();
+  const t = useCurrentFrame() / fps;
+  const inA = ramp(t, T.bgIn[0], T.bgIn[1], easeSine);
+  const drift = interpolate(t, [0, SECONDS], [0, 1], { ...clamp, easing: easeSine });
   const a = inA * (1 - exit);
   return (
     <AbsoluteFill style={{ backgroundColor: C.oled }}>
