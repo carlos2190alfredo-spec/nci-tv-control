@@ -3,6 +3,7 @@ package com.nciautomation.tvcontrol.data
 import android.content.Context
 import com.nciautomation.tvcontrol.core.SavedTv
 import com.nciautomation.tvcontrol.core.TvBrand
+import com.nciautomation.tvcontrol.core.TvProtocol
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -30,7 +31,9 @@ class TvRepository(context: Context) {
                 brand = runCatching { TvBrand.valueOf(o.optString("brand")) }.getOrDefault(TvBrand.UNKNOWN),
                 model = o.optString("model").ifEmpty { null }, mac = o.optString("mac").ifEmpty { null },
                 room = o.optString("room").ifEmpty { null }, isDefault = o.optBoolean("isDefault"),
-            )
+                // Registros de la v0.1 no tenían protocolo: eran todos LG.
+                protocol = runCatching { TvProtocol.valueOf(o.optString("protocol")) }.getOrDefault(TvProtocol.LG_SSAP),
+            ).let { t -> t.copy(port = o.optInt("port", t.protocol.defaultPort)) }
         }
     }.getOrDefault(emptyList())
 
@@ -41,7 +44,8 @@ class TvRepository(context: Context) {
             arr.put(
                 JSONObject().put("id", it.id).put("ip", it.ip).put("originalName", it.originalName)
                     .put("customName", it.customName).put("brand", it.brand.name).put("model", it.model ?: "")
-                    .put("mac", it.mac ?: "").put("room", it.room ?: "").put("isDefault", it.isDefault),
+                    .put("mac", it.mac ?: "").put("room", it.room ?: "").put("isDefault", it.isDefault)
+                    .put("protocol", it.protocol.name).put("port", it.port),
             )
         }
         val tmp = File(file.parentFile, "tvs.json.tmp")
@@ -55,7 +59,9 @@ class TvRepository(context: Context) {
     }
 
     fun rename(id: String, name: String) = save(_tvs.value.map { if (it.id == id) it.copy(customName = name.trim().ifEmpty { it.originalName }) else it })
-    fun updateIp(id: String, ip: String) = save(_tvs.value.map { if (it.id == id) it.copy(ip = ip) else it })
+    fun updateIp(id: String, ip: String) {
+        if (_tvs.value.any { it.id == id && it.ip != ip }) save(_tvs.value.map { if (it.id == id) it.copy(ip = ip) else it })
+    }
     fun setDefault(id: String) = save(_tvs.value.map { it.copy(isDefault = it.id == id) })
     fun remove(id: String) = save(_tvs.value.filterNot { it.id == id })
 }

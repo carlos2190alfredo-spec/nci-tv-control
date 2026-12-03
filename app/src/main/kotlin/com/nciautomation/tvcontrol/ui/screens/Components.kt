@@ -58,19 +58,71 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = f
     .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (strong) 0.13f else 0.075f), Color.White.copy(alpha = 0.025f))))
     .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.04f), Nci.Electric.copy(alpha = 0.28f))), shape)
 
+/** Hápticos activados por el usuario (Más → Ajustes). */
+val LocalHapticsEnabled = staticCompositionLocalOf { true }
+
+/** Vibración corta si el usuario la tiene activada. */
+@Composable
+fun rememberTick(): () -> Unit {
+    val haptic = LocalHapticFeedback.current
+    val on = LocalHapticsEnabled.current
+    return remember(on) { { if (on) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } }
+}
+
 /** Pulsación con rebote elástico y respuesta háptica. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.tap(onClick: () -> Unit, enabled: Boolean = true, onLongClick: (() -> Unit)? = null): Modifier {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.93f else 1f, spring(dampingRatio = 0.55f, stiffness = 600f), label = "press")
+    val scale by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "press")
     val haptic = LocalHapticFeedback.current
+    val on = LocalHapticsEnabled.current
     return this.graphicsLayer { scaleX = scale; scaleY = scale }
         .combinedClickable(
             interactionSource = src, indication = null, enabled = enabled,
-            onLongClick = onLongClick?.let { lc -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); lc() } },
-        ) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick() }
+            onLongClick = onLongClick?.let { lc -> { if (on) haptic.performHapticFeedback(HapticFeedbackType.LongPress); lc() } },
+        ) { if (on) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() }
+}
+
+/** Color firma de cada plataforma (chips y tarjetas). */
+fun brandColor(b: com.nciautomation.tvcontrol.core.TvBrand): Color = when (b) {
+    com.nciautomation.tvcontrol.core.TvBrand.LG -> Color(0xFFE6175C)
+    com.nciautomation.tvcontrol.core.TvBrand.SAMSUNG -> Color(0xFF3F7BFF)
+    com.nciautomation.tvcontrol.core.TvBrand.ANDROID_TV, com.nciautomation.tvcontrol.core.TvBrand.CHROMECAST -> Color(0xFF34C77B)
+    com.nciautomation.tvcontrol.core.TvBrand.FIRE_TV -> Color(0xFFFF9F1C)
+    com.nciautomation.tvcontrol.core.TvBrand.ROKU -> Color(0xFF8E4DFF)
+    com.nciautomation.tvcontrol.core.TvBrand.APPLE_TV -> Color(0xFFC9CED8)
+    com.nciautomation.tvcontrol.core.TvBrand.SONY -> Color(0xFF5AA2FF)
+    com.nciautomation.tvcontrol.core.TvBrand.UNKNOWN -> Nci.Subtle
+}
+
+/**
+ * Dock inferior flotante: cápsula de vidrio con indicador aurora que se desliza con resorte;
+ * el elemento activo muestra su etiqueta.
+ */
+@Composable
+fun BottomDock(items: List<Pair<NciIcon, String>>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val tick = rememberTick()
+    BoxWithConstraints(modifier.fillMaxWidth().height(64.dp).glass(RoundedCornerShape(32.dp), strong = true).padding(6.dp)) {
+        val w = maxWidth / items.size
+        val x by animateDpAsState(w * selected, spring(dampingRatio = 0.72f, stiffness = 420f), label = "dock")
+        Box(Modifier.offset(x = x).width(w).fillMaxHeight().clip(RoundedCornerShape(26.dp)).background(Nci.AuroraBrush))
+        Row(Modifier.fillMaxSize()) {
+            items.forEachIndexed { i, (icon, label) ->
+                val sel = i == selected
+                Column(
+                    Modifier.width(w).fillMaxHeight()
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (!sel) tick(); onSelect(i) }
+                        .semantics { contentDescription = label },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    NciIconView(icon, if (sel) Color.White else Nci.Subtle, size = 21.dp)
+                    Text(label, color = if (sel) Color.White else Nci.Subtle, fontSize = 10.5.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -183,7 +235,7 @@ fun Rocker(label: String, value: String, onUp: () -> Unit, onDown: () -> Unit, u
 @Composable
 fun DPad(onKey: (RemoteKey) -> Unit, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
+    val tick = rememberTick()
     var pressed by remember { mutableStateOf<RemoteKey?>(null) }
     BoxWithConstraints(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -218,9 +270,9 @@ fun DPad(onKey: (RemoteKey) -> Unit, modifier: Modifier = Modifier) {
                 val w = this.size.width.toFloat(); val h = this.size.height.toFloat()
                 detectTapGestures(onPress = { o ->
                     val key = zone(o, Offset(w / 2f, h / 2f), w / 2f)
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    tick()
                     pressed = key; onKey(key)
-                    val rep = if (key != RemoteKey.OK) scope.launch { delay(450); while (true) { onKey(key); delay(110) } } else null
+                    val rep = if (key != RemoteKey.OK) scope.launch { delay(450); while (true) { onKey(key); tick(); delay(110) } } else null
                     tryAwaitRelease(); rep?.cancel(); pressed = null
                 })
             },

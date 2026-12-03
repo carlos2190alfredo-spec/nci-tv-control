@@ -1,0 +1,194 @@
+package com.nciautomation.tvcontrol.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nciautomation.tvcontrol.core.RemoteKey
+import com.nciautomation.tvcontrol.ui.theme.Nci
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private enum class PadMode { IDLE, MOVE, SCROLL }
+
+/**
+ * Superficie táctil universal.
+ * - Con puntero (LG): 1 dedo mueve el cursor; toque = clic.
+ * - Sin puntero (Google TV, Roku, Fire TV, Samsung…): deslizar = cruceta (un paso cada ~44 dp),
+ *   toque = OK.
+ * - Desplazar la pantalla: DOS DEDOS, o DOBLE TOQUE y arrastrar, o el riel de la derecha.
+ *   [onScroll] recibe dy > 0 = subir (hacia el inicio) y dy < 0 = bajar.
+ *   «Desplazamiento natural» = como en el teléfono: arrastrar hacia abajo sube la página.
+ */
+@Composable
+fun TouchpadSurface(
+    pointer: Boolean,
+    naturalScroll: Boolean,
+    sensitivity: Float,
+    onMove: (Int, Int) -> Unit,
+    onClick: () -> Unit,
+    onScroll: (Int) -> Unit,
+    onKey: (RemoteKey) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tick = rememberTick()
+    var touch by remember { mutableStateOf<Offset?>(null) }
+    var mode by remember { mutableStateOf(PadMode.IDLE) }
+    var lastUpTime by remember { mutableLongStateOf(0L) }
+    var lastUpPos by remember { mutableStateOf(Offset.Zero) }
+    val sens by rememberUpdatedState(sensitivity)
+    val natural by rememberUpdatedState(naturalScroll)
+    val hasPointer by rememberUpdatedState(pointer)
+
+    fun scrollValue(fingerDy: Float): Float = if (natural) fingerDy else -fingerDy
+
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(
+            Modifier.weight(1f).fillMaxHeight().glass(RoundedCornerShape(30.dp), strong = true)
+                .semantics { contentDescription = "Touchpad. Dos dedos o doble toque y arrastrar para desplazar" }
+                .pointerInput(Unit) {
+                    val stepPx = 44.dp.toPx()
+                    val scrollStepPx = 56.dp.toPx()
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val doubleTapDrag = down.uptimeMillis - lastUpTime < 320 && (down.position - lastUpPos).getDistance() < 80.dp.toPx()
+                        touch = down.position
+                        var m = if (doubleTapDrag) PadMode.SCROLL else PadMode.IDLE
+                        mode = m
+                        var travelled = 0f
+                        var maxPointers = 1
+                        var accX = 0f; var accY = 0f; var accScroll = 0f
+                        var upUptime = down.uptimeMillis
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            ev.changes.firstOrNull()?.let { upUptime = it.uptimeMillis }
+                            val pressed = ev.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) break
+                            maxPointers = maxOf(maxPointers, pressed.size)
+                            if (pressed.size >= 2) m = PadMode.SCROLL
+                            val delta = pressed.fold(Offset.Zero) { a, c -> a + c.positionChange() } / pressed.size.toFloat()
+                            ev.changes.forEach { it.consume() }
+                            travelled += delta.getDistance()
+                            touch = pressed.first().position
+                            if (m == PadMode.IDLE && travelled > viewConfiguration.touchSlop) m = PadMode.MOVE
+                            mode = m
+                            when (m) {
+                                PadMode.MOVE -> if (hasPointer) {
+                                    onMove((delta.x * sens).roundToInt(), (delta.y * sens).roundToInt())
+                                } else {
+                                    accX += delta.x * sens / 1.6f; accY += delta.y * sens / 1.6f
+                                    while (abs(accX) >= stepPx || abs(accY) >= stepPx) {
+                                        if (abs(accX) >= abs(accY)) {
+                                            onKey(if (accX > 0) RemoteKey.RIGHT else RemoteKey.LEFT); accX -= stepPx * Math.signum(accX)
+                                        } else {
+                                            onKey(if (accY > 0) RemoteKey.DOWN else RemoteKey.UP); accY -= stepPx * Math.signum(accY)
+                                        }
+                                        tick()
+                                    }
+                                }
+                                PadMode.SCROLL -> {
+                                    if (hasPointer) {
+                                        accScroll += scrollValue(delta.y) * sens * 0.6f
+                                        val units = accScroll.toInt()
+                                        if (units != 0) { onScroll(units); accScroll -= units }
+                                    } else {
+                                        accScroll += scrollValue(delta.y)
+                                        while (abs(accScroll) >= scrollStepPx) {
+                                            onScroll(if (accScroll > 0) 1 else -1); accScroll -= scrollStepPx * Math.signum(accScroll); tick()
+                                        }
+                                    }
+                                }
+                                PadMode.IDLE -> Unit
+                            }
+                        }
+                        if (m == PadMode.IDLE && maxPointers == 1 && !doubleTapDrag) {
+                            onClick(); tick()
+                            lastUpTime = upUptime; lastUpPos = down.position
+                        } else lastUpTime = 0L
+                        touch = null; mode = PadMode.IDLE
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val step = 26.dp.toPx()
+                var x = step / 2
+                while (x < size.width) { var y = step / 2; while (y < size.height) { drawCircle(Color.White.copy(alpha = 0.06f), 1.5f, Offset(x, y)); y += step }; x += step }
+                touch?.let {
+                    val col = if (mode == PadMode.SCROLL) Nci.Cyan else Nci.Electric
+                    drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.55f), Color.Transparent), it, 100.dp.toPx()), 100.dp.toPx(), it)
+                    drawCircle(Nci.Ice, 6.dp.toPx(), it)
+                }
+            }
+            androidx.compose.animation.AnimatedVisibility(mode == PadMode.SCROLL, Modifier.align(Alignment.TopCenter).padding(14.dp), enter = fadeIn(), exit = fadeOut()) {
+                StatusPill("Desplazando", Nci.Cyan)
+            }
+            if (touch == null) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(if (pointer) "Desliza para mover · toca para elegir" else "Desliza para navegar · toca para OK", color = Nci.Pearl.copy(alpha = 0.75f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text("Dos dedos o doble toque + arrastra: subir y bajar la pantalla", color = Nci.Subtle, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+            }
+        }
+        ScrollRail(Modifier.width(52.dp).fillMaxHeight(), pointer, natural = naturalScroll, onScroll = onScroll)
+    }
+}
+
+/** Riel de desplazamiento tipo portátil: arrastra arriba/abajo para mover la pantalla. */
+@Composable
+private fun ScrollRail(modifier: Modifier, pointer: Boolean, natural: Boolean, onScroll: (Int) -> Unit) {
+    val tick = rememberTick()
+    var active by remember { mutableStateOf(false) }
+    var thumb by remember { mutableFloatStateOf(0.5f) }
+    val nat by rememberUpdatedState(natural)
+    Box(
+        modifier.glass(RoundedCornerShape(26.dp)).semantics { contentDescription = "Riel de desplazamiento" }
+            .pointerInput(pointer) {
+                val step = 40.dp.toPx()
+                var acc = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { active = true; acc = 0f },
+                    onDragEnd = { active = false; thumb = 0.5f },
+                    onDragCancel = { active = false; thumb = 0.5f },
+                ) { ch, dy ->
+                    ch.consume()
+                    thumb = (thumb + dy / size.height).coerceIn(0.08f, 0.92f)
+                    val v = if (nat) dy else -dy
+                    if (pointer) { acc += v * 0.8f; val u = acc.toInt(); if (u != 0) { onScroll(u); acc -= u } }
+                    else { acc += v; while (abs(acc) >= step) { onScroll(if (acc > 0) 1 else -1); acc -= step * Math.signum(acc); tick() } }
+                }
+            },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(vertical = 14.dp)) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+                NciIconView(NciIcon.ChevUp, Nci.Subtle, size = 18.dp)
+                NciIconView(NciIcon.ChevDown, Nci.Subtle, size = 18.dp)
+            }
+            Box(
+                Modifier.align(Alignment.TopCenter).offset(y = maxHeight * thumb - 28.dp).width(8.dp).height(56.dp)
+                    .clip(RoundedCornerShape(50)).background(if (active) Nci.Cyan else Nci.Line),
+            )
+        }
+    }
+}

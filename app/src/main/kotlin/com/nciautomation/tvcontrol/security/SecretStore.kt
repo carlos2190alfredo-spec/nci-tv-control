@@ -50,7 +50,16 @@ class SecretStore(context: Context) {
     }
 
     fun removeAllFor(deviceId: String) {
-        prefs.edit().remove("ck_$deviceId").remove("pin_$deviceId").apply()
+        val e = prefs.edit().remove("ck_$deviceId").remove("pin_$deviceId")
+        val prefix = "d_${deviceId}_"
+        prefs.all.keys.filter { it.startsWith(prefix) }.forEach { e.remove(it) }
+        e.apply()
+    }
+
+    /** Vista de secretos de UN dispositivo para los adaptadores (claves con prefijo propio). */
+    fun scoped(deviceId: String): com.nciautomation.tvcontrol.core.DeviceSecrets = object : com.nciautomation.tvcontrol.core.DeviceSecrets {
+        override fun get(key: String) = this@SecretStore.get("d_${deviceId}_$key")
+        override fun set(key: String, value: String?) = put("d_${deviceId}_$key", value)
     }
 
     private companion object {

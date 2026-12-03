@@ -33,7 +33,19 @@ object Nci {
     val Danger = Color(0xFFFF5D70)
     val Warn = Color(0xFFFFB84D)
 
+    val Cyan = Color(0xFF3FE0E8)
+    val Violet = Color(0xFF9B6BFF)
+
+    // Teclas de color (rojo/verde/amarillo/azul) — saturadas para leerse sobre vidrio oscuro.
+    val KeyRed = Color(0xFFFF4D5E)
+    val KeyGreen = Color(0xFF2FD68A)
+    val KeyYellow = Color(0xFFFFC53D)
+    val KeyBlue = Color(0xFF3D8BFF)
+    val KeyColors = listOf(KeyRed, KeyGreen, KeyYellow, KeyBlue)
+
     val Accent = Brush.linearGradient(listOf(Electric, Sky))
+    /** Acento firma: aurora azul → violeta → cian. */
+    val AuroraBrush = Brush.linearGradient(listOf(Electric, Violet, Cyan))
 }
 
 private val scheme = darkColorScheme(

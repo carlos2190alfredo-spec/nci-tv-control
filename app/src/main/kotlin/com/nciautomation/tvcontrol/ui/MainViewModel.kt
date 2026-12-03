@@ -1,17 +1,23 @@
 package com.nciautomation.tvcontrol.ui
 
 import android.app.Application
+import android.os.Build
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nciautomation.tvcontrol.core.*
-import androidx.compose.ui.graphics.ImageBitmap
+import com.nciautomation.tvcontrol.data.ControlStyle
 import com.nciautomation.tvcontrol.data.FavoritesStore
 import com.nciautomation.tvcontrol.data.IconCache
 import com.nciautomation.tvcontrol.data.LocalNetwork
+import com.nciautomation.tvcontrol.data.Prefs
 import com.nciautomation.tvcontrol.data.TvRepository
+import com.nciautomation.tvcontrol.data.UiPrefs
+import com.nciautomation.tvcontrol.discovery.DeviceMerger
+import com.nciautomation.tvcontrol.discovery.MdnsScanner
 import com.nciautomation.tvcontrol.discovery.PortProbe
 import com.nciautomation.tvcontrol.discovery.SsdpScanner
-import com.nciautomation.tvcontrol.integration.lg.LgWebOsClient
+import com.nciautomation.tvcontrol.integration.AdapterFactory
 import com.nciautomation.tvcontrol.integration.lg.WakeOnLan
 import com.nciautomation.tvcontrol.security.KeystoreLgCredentials
 import com.nciautomation.tvcontrol.security.SecretStore
@@ -20,13 +26,21 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 sealed interface Screen {
     data object Devices : Screen
     data class Remote(val tvId: String) : Screen
 }
+
+/** Atajo de un botón de color: la app asignada (o null si la TV no tiene apps aún). */
+data class Shortcut(val slot: Int, val app: TvApp?)
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = TvRepository(app)
@@ -34,8 +48,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val net = LocalNetwork(app)
     private val iconCache = IconCache(app) { net.httpClient() }
     private val favStore = FavoritesStore(app)
+    private val prefs = Prefs(app)
+    private val mdns = MdnsScanner(app)
 
     val saved: StateFlow<List<SavedTv>> = repo.tvs
+    val ui: StateFlow<UiPrefs> = prefs.ui
+    val online: StateFlow<Boolean> = net.online
 
     private val _discovered = MutableStateFlow<List<DiscoveredTv>>(emptyList())
     val discovered: StateFlow<List<DiscoveredTv>> = _discovered
@@ -45,8 +63,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val screen: StateFlow<Screen> = _screen
     private val _conn = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val conn: StateFlow<ConnectionState> = _conn
+    private val _latency = MutableStateFlow<Long?>(null)
+    val latency: StateFlow<Long?> = _latency
     private val _apps = MutableStateFlow<List<TvApp>>(emptyList())
     val apps: StateFlow<List<TvApp>> = _apps
+    /** true = lista leída de la propia TV (instaladas); false = catálogo + apps vistas. */
+    private val _appsVerified = MutableStateFlow(true)
+    val appsVerified: StateFlow<Boolean> = _appsVerified
+    private val _appsLoading = MutableStateFlow(false)
+    val appsLoading: StateFlow<Boolean> = _appsLoading
     private val _inputs = MutableStateFlow<List<TvInput>>(emptyList())
     val inputs: StateFlow<List<TvInput>> = _inputs
     private val _volume = MutableStateFlow<Pair<Int, Boolean>?>(null)
@@ -55,39 +80,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val info: StateFlow<TvInfo?> = _info
     private val _caps = MutableStateFlow<Map<String, Capability>>(emptyMap())
     val caps: StateFlow<Map<String, Capability>> = _caps
+    private val _features = MutableStateFlow<Set<Feature>>(emptySet())
+    val features: StateFlow<Set<Feature>> = _features
     private val _favorites = MutableStateFlow<List<String>>(emptyList())
     val favorites: StateFlow<List<String>> = _favorites
+    private val _shortcuts = MutableStateFlow<List<Shortcut>>((0..3).map { Shortcut(it, null) })
+    val shortcuts: StateFlow<List<Shortcut>> = _shortcuts
     private val _foreground = MutableStateFlow<String?>(null)
     val foreground: StateFlow<String?> = _foreground
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
 
-    private var client: LgWebOsClient? = null
-    private var sessionTvId: String? = null
-    private var sessionJobs = mutableListOf<Job>()
+    private var engine: SessionEngine? = null
+    private var session: SavedTv? = null
+    private val sessionJobs = mutableListOf<Job>()
     private var scanJob: Job? = null
-    private var sessionJob: Job? = null
 
-    init { scan() }
+    init {
+        scan()
+        viewModelScope.launch { net.generation.drop(1).collect { engine?.nudge(); if (_screen.value == Screen.Devices) scan() } }
+        viewModelScope.launch { net.online.collect { if (!it) engine?.networkLost() } }
+    }
 
     fun consumeMessage() { _message.value = null }
     private fun say(m: String) { _message.value = m }
 
-    // ---------- descubrimiento ----------
+    // ---------- descubrimiento (SSDP + mDNS en paralelo) ----------
 
-    fun scan() {
+    fun scan(quiet: Boolean = false) {
         if (scanJob?.isActive == true) return
-        if (!net.isOnLocalNetwork()) { say("Conéctate a la red Wi-Fi del televisor"); return }
+        if (!net.isOnLocalNetwork()) { if (!quiet) say("Conéctate a la red Wi-Fi del televisor"); return }
         scanJob = viewModelScope.launch {
             _scanning.value = true
-            _discovered.value = emptyList()
+            if (!quiet) _discovered.value = _discovered.value.filter { it.source == "Manual" }
             net.acquireMulticast()
             try {
-                SsdpScanner(net.httpClient(), net::bind).scan().collect { tv ->
-                    _discovered.value = _discovered.value.filterNot { it.id == tv.id } + tv
-                    // Reconciliación de IP: mismo UDN, distinta IP → actualizar registro
-                    repo.tvs.value.firstOrNull { it.id == tv.id && it.ip != tv.ip }?.let { repo.updateIp(it.id, tv.ip) }
-                }
+                merge(
+                    SsdpScanner(net.httpClient(), net::bind).scan(3_500),
+                    mdns.scan(4_000),
+                ).onEach(::onFound).collect()
+            } catch (_: Throwable) {
             } finally {
                 net.releaseMulticast()
                 _scanning.value = false
@@ -95,13 +127,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun onFound(tv: DiscoveredTv) {
+        _discovered.value = DeviceMerger.merge(_discovered.value, tv)
+        // Reconciliación de IP: mismo identificador persistente, distinta IP → actualizar registro
+        repo.tvs.value.firstOrNull { it.id == tv.id && it.ip != tv.ip }?.let { repo.updateIp(it.id, tv.ip) }
+    }
+
+    /** ¿Está este televisor guardado visible ahora mismo en la red? */
+    fun isPresent(tv: SavedTv, found: List<DiscoveredTv>) = found.any { it.id == tv.id || it.ip == tv.ip }
+
     fun addManual(ip: String) {
         val clean = ip.trim()
         viewModelScope.launch {
             if (!LanGuard.isLocal(clean)) { say("Introduce una IP de tu red local (p. ej. 192.168.1.20)"); return@launch }
             val found = PortProbe.classify(clean)
             if (found == null) { say("No se encontró un televisor compatible en $clean"); return@launch }
-            val tv = DiscoveredTv("ip:$clean", clean, "${found.first.label} $clean", null, null, found.first, protocol = found.second, source = "Manual")
+            val tv = DiscoveredTv("ip:$clean", clean, "${found.first.label} · $clean", null, null, found.first, protocol = found.second, source = "Manual")
             _discovered.value = _discovered.value.filterNot { it.ip == clean } + tv
         }
     }
@@ -109,136 +150,271 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- sesión ----------
 
     fun pair(d: DiscoveredTv) {
-        if (!d.supported) { say("Integración de ${d.brand.label} pendiente"); return }
-        startSession(d.id, d.ip) { c ->
-            val info = c.info().getOrNull()
-            _info.value = info
-            val existing = repo.tvs.value.firstOrNull { it.id == d.id }
-            repo.upsert(
-                SavedTv(
-                    id = d.id, ip = d.ip, originalName = d.friendlyName,
-                    customName = existing?.customName ?: d.friendlyName,
-                    brand = d.brand, model = info?.modelName ?: d.modelName,
-                    mac = info?.mac ?: existing?.mac, room = existing?.room,
-                    isDefault = existing?.isDefault ?: repo.tvs.value.isEmpty(),
-                ),
+        if (!d.supported) {
+            say(
+                if (d.brand == TvBrand.APPLE_TV) "Apple TV usa un protocolo cifrado de Apple que aún no está disponible en esta versión."
+                else "Todavía no hay control para ${d.brand.label}",
             )
+            return
         }
+        val existing = repo.tvs.value.firstOrNull { it.id == d.id || it.ip == d.ip }
+        val tv = SavedTv(
+            id = existing?.id ?: d.id, ip = d.ip, originalName = d.friendlyName,
+            customName = existing?.customName ?: d.friendlyName, brand = d.brand, model = d.modelName ?: existing?.model,
+            mac = existing?.mac, room = existing?.room, isDefault = existing?.isDefault ?: repo.tvs.value.isEmpty(),
+            protocol = d.protocol, port = d.port,
+        )
+        startSession(tv, saveOnConnect = true)
     }
 
-    fun open(tv: SavedTv) = startSession(tv.id, tv.ip, retryByDiscovery = true) { c ->
-        _info.value = c.info().getOrNull()?.also { i ->
-            if (i.mac != null && i.mac != tv.mac) repo.upsert(tv.copy(mac = i.mac, model = i.modelName ?: tv.model))
-        }
-    }
+    fun open(tv: SavedTv) = startSession(tv, saveOnConnect = false)
 
-    fun retry() { sessionTvId?.let { id -> repo.tvs.value.firstOrNull { it.id == id }?.let(::open) } }
+    fun retry() { engine?.retry() }
 
-    private fun startSession(
-        id: String, ip: String, retryByDiscovery: Boolean = false,
-        onConnected: suspend (LgWebOsClient) -> Unit,
-    ) {
+    private fun startSession(tv: SavedTv, saveOnConnect: Boolean) {
         closeSession()
-        sessionTvId = id
-        _favorites.value = favStore.get(id)
-        _screen.value = Screen.Remote(id)
-        val c = LgWebOsClient(ip, KeystoreLgCredentials(secrets, id), net.httpClient())
-        client = c
-        sessionJobs += viewModelScope.launch { c.state.collect { _conn.value = it } }
-        sessionJobs += viewModelScope.launch { c.capabilities.collect { _caps.value = it } }
-        sessionJob = viewModelScope.launch {
-            var r = c.connect()
-            if (r.isFailure && retryByDiscovery && client === c) {
-                // ¿Cambió la IP? Reintento único tras redescubrir por identificador persistente.
-                net.acquireMulticast()
-                try {
-                    SsdpScanner(net.httpClient(), net::bind).scan(2_500).collect { tv ->
-                        if (tv.id == id && tv.ip != ip) { repo.updateIp(id, tv.ip); say("IP actualizada: ${tv.ip}") }
-                    }
-                } finally { net.releaseMulticast() }
-                val newIp = repo.tvs.value.firstOrNull { it.id == id }?.ip
-                if (newIp != null && newIp != ip && client === c) {
-                    val c2 = LgWebOsClient(newIp, KeystoreLgCredentials(secrets, id), net.httpClient())
-                    closeSession(keepScreen = true)
-                    client = c2; sessionTvId = id
-                    sessionJobs += viewModelScope.launch { c2.state.collect { _conn.value = it } }
-                    sessionJobs += viewModelScope.launch { c2.capabilities.collect { _caps.value = it } }
-                    r = c2.connect()
-                }
+        session = tv
+        _favorites.value = favStore.get(tv.id)
+        _screen.value = Screen.Remote(tv.id)
+        val e = SessionEngine(
+            scope = viewModelScope,
+            factory = {
+                val cur = repo.tvs.value.firstOrNull { it.id == tv.id } ?: session ?: tv
+                AdapterFactory.create(
+                    cur.protocol, cur.ip, cur.port,
+                    AdapterFactory.Deps(
+                        http = net.httpClient(), socketFactory = net.socketFactory(),
+                        secrets = secrets.scoped(tv.id), lgCredentials = KeystoreLgCredentials(secrets, tv.id),
+                        clientName = "NCI TV Control (${Build.MODEL})",
+                    ),
+                )
+            },
+            onAdapter = ::bindAdapter,
+            onConnected = { a, first -> onConnected(tv, a, first, saveOnConnect) },
+            rediscover = { rediscover(tv) },
+        )
+        engine = e
+        sessionJobs += viewModelScope.launch { e.state.collect { _conn.value = it } }
+        sessionJobs += viewModelScope.launch { e.latencyMs.collect { _latency.value = it } }
+        e.start()
+    }
+
+    private var adapterJobs = mutableListOf<Job>()
+
+    /** Engancha los flujos en vivo del adaptador (se rehace en cada reconexión). */
+    private fun bindAdapter(a: TvAdapter) {
+        adapterJobs.forEach { it.cancel() }; adapterJobs.clear()
+        _features.value = a.features
+        adapterJobs += viewModelScope.launch { a.capabilities.collect { _caps.value = it } }
+        a.liveVolume?.let { f -> adapterJobs += viewModelScope.launch { f.collect { v -> if (v != null) _volume.value = v } } }
+        a.liveForegroundApp?.let { f -> adapterJobs += viewModelScope.launch { f.collect { id -> if (id != null) onForegroundApp(id) } } }
+    }
+
+    private suspend fun onConnected(tv: SavedTv, a: TvAdapter, first: Boolean, saveOnConnect: Boolean) {
+        val info = if (Feature.INFO in a.features) a.info().getOrNull() else null
+        if (info != null) _info.value = info
+        val cur = repo.tvs.value.firstOrNull { it.id == tv.id }
+        if (saveOnConnect && cur == null) {
+            repo.upsert(tv.copy(model = info?.modelName ?: tv.model, mac = info?.mac ?: tv.mac))
+        } else if (cur != null && info != null && (info.mac != null && info.mac != cur.mac || info.modelName != null && info.modelName != cur.model)) {
+            repo.upsert(cur.copy(mac = info.mac ?: cur.mac, model = info.modelName ?: cur.model))
+        }
+        if (first) { loadApps(); if (_screen.value is Screen.Remote) say("Conectado a ${cur?.customName ?: tv.customName}") }
+        if (Feature.VOLUME_READ in a.features && a.liveVolume?.value == null) a.getVolume().onSuccess { _volume.value = it }
+        if (Feature.INPUTS in a.features) a.listInputs().onSuccess { _inputs.value = it }
+        if (Feature.FOREGROUND_APP in a.features && a.liveForegroundApp == null) a.foregroundApp().onSuccess { it?.let(::onForegroundApp) }
+        if (first && Feature.FOREGROUND_APP in a.features && a.liveForegroundApp == null) startForegroundPolling()
+    }
+
+    private fun startForegroundPolling() {
+        sessionJobs += viewModelScope.launch {
+            while (true) {
+                delay(4_000)
+                val a = engine?.adapter ?: continue
+                if (_conn.value == ConnectionState.Connected) a.foregroundApp().onSuccess { it?.let(::onForegroundApp) }
             }
-            val active = client ?: return@launch
-            if (r.isSuccess) {
-                onConnected(active)
-                refreshData(active)
-            } else say(r.exceptionOrNull()?.message ?: "No se pudo conectar")
         }
     }
 
-    private suspend fun refreshData(c: LgWebOsClient) {
-        c.getVolume().onSuccess { _volume.value = it }
-        c.listApps().onSuccess { _apps.value = it }
-        c.listInputs().onSuccess { _inputs.value = it }
-        c.foregroundApp().onSuccess { _foreground.value = it }
+    private fun onForegroundApp(id: String) {
+        _foreground.value = id
+        val tv = session ?: return
+        // Google TV / Chromecast: sin lista de instaladas → se aprende de lo que la TV abre.
+        if (!_appsVerified.value && _apps.value.none { it.id == id } && id.contains('.')) {
+            prefs.addSeenApp(tv.id, id)
+            _apps.value = _apps.value + appFromPackage(id)
+            refreshShortcuts()
+        }
     }
 
-    private fun closeSession(keepScreen: Boolean = false) {
+    private fun appFromPackage(pkg: String): TvApp {
+        val k = KnownApps.all.firstOrNull { it.tvPackage == pkg || it.iconPackage == pkg }
+        val title = k?.title ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+        return TvApp(pkg, title)
+    }
+
+    fun loadApps() {
+        val a = engine?.adapter ?: return
+        val tv = session ?: return
+        viewModelScope.launch {
+            _appsLoading.value = true
+            val r = if (Feature.APPS_LIST in a.features) a.listApps() else Result.failure(UnsupportedOperationException())
+            r.onSuccess { list ->
+                _apps.value = list
+                _appsVerified.value = true
+            }.onFailure {
+                if (Feature.APP_LAUNCH in a.features) {
+                    val cast = tv.protocol == TvProtocol.CAST_V2
+                    val catalog = KnownApps.asTvApps(cast)
+                    val seen = prefs.seenApps(tv.id).filter { s -> catalog.none { it.id == s } }.map(::appFromPackage)
+                    _apps.value = catalog + seen
+                    _appsVerified.value = false
+                } else if (it !is UnsupportedOperationException) say(it.message ?: "No se pudieron leer las apps")
+            }
+            _appsLoading.value = false
+            refreshShortcuts()
+        }
+    }
+
+    private suspend fun rediscover(tv: SavedTv): Boolean {
+        if (!net.isOnLocalNetwork()) return false
+        val before = repo.tvs.value.firstOrNull { it.id == tv.id }?.ip ?: tv.ip
+        net.acquireMulticast()
+        try {
+            merge(SsdpScanner(net.httpClient(), net::bind).scan(2_500), mdns.scan(3_000)).collect { d ->
+                onFound(d)
+                if (d.id != tv.id && d.brand == tv.brand && d.friendlyName == tv.originalName && d.ip != before) repo.updateIp(tv.id, d.ip)
+            }
+        } catch (_: Throwable) {
+        } finally { net.releaseMulticast() }
+        val after = repo.tvs.value.firstOrNull { it.id == tv.id }?.ip
+        if (after != null && after != before) { session = session?.copy(ip = after); say("La TV cambió de IP: $after") }
+        return after != before
+    }
+
+    private fun closeSession() {
         sessionJobs.forEach { it.cancel() }; sessionJobs.clear()
-        sessionJob?.cancel()
-        client?.close(); client = null
-        _apps.value = emptyList(); _foreground.value = null; _favorites.value = emptyList(); _inputs.value = emptyList(); _volume.value = null; _info.value = null
-        _conn.value = ConnectionState.Disconnected
-        if (!keepScreen) { sessionTvId = null; _screen.value = Screen.Devices }
+        adapterJobs.forEach { it.cancel() }; adapterJobs.clear()
+        engine?.close(); engine = null
+        session = null
+        _apps.value = emptyList(); _appsVerified.value = true; _foreground.value = null; _favorites.value = emptyList()
+        _inputs.value = emptyList(); _volume.value = null; _info.value = null; _caps.value = emptyMap(); _features.value = emptySet()
+        _shortcuts.value = (0..3).map { Shortcut(it, null) }
+        _conn.value = ConnectionState.Disconnected; _latency.value = null
     }
 
-    fun back() = closeSession()
+    fun back() { closeSession(); _screen.value = Screen.Devices; scan(quiet = true) }
+
+    fun onAppForeground() { engine?.setPaused(false) }
+    fun onAppBackground() { engine?.setPaused(true) }
 
     // ---------- administración ----------
 
     fun rename(id: String, name: String) = repo.rename(id, name)
     fun setDefault(id: String) = repo.setDefault(id)
     fun forget(id: String) {
-        if (sessionTvId == id) closeSession()
+        if (session?.id == id) back()
         secrets.removeAllFor(id)
         favStore.clear(id)
+        prefs.clear(id)
         iconCache.clearFor(id)
         repo.remove(id)
     }
 
+    fun updatePrefs(f: (UiPrefs) -> UiPrefs) = prefs.update(f)
+    fun setControlStyle(s: ControlStyle) = prefs.update { it.copy(controlStyle = s) }
+
     // ---------- control ----------
 
-    private fun act(block: suspend (LgWebOsClient) -> Result<*>) {
-        val c = client ?: return
+    private fun act(block: suspend (TvAdapter) -> Result<*>) {
+        val a = engine?.adapter ?: return
         viewModelScope.launch {
-            block(c).onFailure { say(it.message ?: "Comando rechazado") }
+            block(a).onFailure { t ->
+                if (t is UnsupportedOperationException) say(t.message ?: "No disponible")
+                else { engine?.commandFailed(t); if (t !is IOException) say(t.message ?: "Comando rechazado") }
+            }
+        }
+    }
+
+    fun submitPin(pin: String) {
+        val a = engine?.adapter ?: return
+        viewModelScope.launch {
+            a.submitPin(pin.trim()).onFailure { say(it.message ?: "Código incorrecto") }
         }
     }
 
     fun key(k: RemoteKey) = act { it.key(k) }
-    fun volumeUp() = act { c -> c.volumeUp().also { c.getVolume().onSuccess { _volume.value = it } } }
-    fun volumeDown() = act { c -> c.volumeDown().also { c.getVolume().onSuccess { _volume.value = it } } }
-    fun setMute(m: Boolean) = act { c -> c.setMute(m).also { r -> if (r.isSuccess) _volume.value = (_volume.value?.first ?: 0) to m } }
+
+    fun volumeUp() {
+        _volume.value?.let { (v, m) -> _volume.value = (v + 1).coerceAtMost(100) to m } // respuesta visual inmediata
+        act { a -> a.volumeUp().also { if (a.liveVolume == null && Feature.VOLUME_READ in a.features) a.getVolume().onSuccess { _volume.value = it } } }
+    }
+    fun volumeDown() {
+        _volume.value?.let { (v, m) -> _volume.value = (v - 1).coerceAtLeast(0) to m }
+        act { a -> a.volumeDown().also { if (a.liveVolume == null && Feature.VOLUME_READ in a.features) a.getVolume().onSuccess { _volume.value = it } } }
+    }
+    fun setVolume(level: Int) {
+        _volume.value = level to (_volume.value?.second ?: false)
+        act { it.setVolume(level) }
+    }
+    fun toggleMute() {
+        val m = !(_volume.value?.second ?: false)
+        _volume.value = (_volume.value?.first ?: 0) to m
+        act { it.setMute(m) }
+    }
     fun channelUp() = act { it.channelUp() }
     fun channelDown() = act { it.channelDown() }
-    fun media(a: MediaAction) = act { it.media(a) }
+    fun media(m: MediaAction) = act { it.media(m) }
     fun powerOff() = act { it.powerOff() }
+
     fun launch(app: TvApp) {
-        act { c -> c.launchApp(app.id).also { r -> if (r.isSuccess) { _foreground.value = app.id; delay(2000); c.foregroundApp().onSuccess { _foreground.value = it } } } }
+        _foreground.value = app.id
+        act { a -> a.launchApp(app.id) }
     }
 
-    fun refreshForeground() { val c = client ?: return; viewModelScope.launch { c.foregroundApp().onSuccess { _foreground.value = it } } }
+    fun toggleFavorite(appId: String) { val id = session?.id ?: return; _favorites.value = favStore.toggle(id, appId) }
 
-    fun toggleFavorite(appId: String) { val id = sessionTvId ?: return; _favorites.value = favStore.toggle(id, appId) }
+    fun setShortcut(slot: Int, app: TvApp?) {
+        val id = session?.id ?: return
+        prefs.setShortcut(id, slot, app?.id)
+        refreshShortcuts()
+    }
 
-    /** Icono oficial servido por la propia TV (caché local); null → se muestra la letra de respaldo. */
+    /** Asigna los 4 botones de color: lo elegido por el usuario o, por defecto, las apps más populares instaladas. */
+    private fun refreshShortcuts() {
+        val tv = session ?: return
+        val list = _apps.value
+        val chosen = prefs.shortcuts(tv.id).map { id -> id?.let { i -> list.firstOrNull { it.id == i } } }
+        val used = chosen.filterNotNull().map { it.id }.toMutableSet()
+        val defaults = ArrayDeque(
+            (KnownApps.defaultShortcuts.mapNotNull { key -> list.firstOrNull { KnownApps.match(it)?.key == key } } +
+                list.filter { KnownApps.match(it) != null } + list).distinctBy { it.id }.filter { it.id !in used },
+        )
+        _shortcuts.value = chosen.mapIndexed { i, a -> Shortcut(i, a ?: defaults.removeFirstOrNull()?.also { used += it.id }) }
+    }
+
+    /** Logo oficial: el de la propia TV (protocolo o URL) y, si no hay, el de su ficha pública de Google Play. */
     suspend fun icon(app: TvApp): ImageBitmap? {
-        val url = app.iconUrl ?: return null
-        return iconCache.load(sessionTvId ?: return null, app.id, url)
+        val tvId = session?.id ?: return null
+        val a = engine?.adapter
+        val known = KnownApps.match(app)
+        val sources = buildList<suspend () -> ByteArray?> {
+            if (a != null) add { a.appIcon(app) }
+            app.iconUrl?.let { u -> add { iconCache.fetch(u) } }
+            known?.let { k -> add { iconCache.playStoreIcon(k.iconPackage) } }
+            if (known == null && app.id.count { it == '.' } >= 1 && !app.id.contains(':')) add { iconCache.playStoreIcon(app.id) }
+        }
+        return iconCache.load("$tvId|${app.id}", sources)
     }
+
+    fun cachedIcon(app: TvApp): ImageBitmap? = session?.id?.let { iconCache.cached("$it|${app.id}") }
+
     fun setInput(i: TvInput) = act { it.setInput(i.id) }
     fun sendText(t: String) = act { it.sendText(t) }
     fun deleteChar() = act { it.deleteChars(1) }
     fun enter() = act { it.sendEnter() }
     fun click() = act { it.pointerClick() }
+    /** dy > 0 sube el contenido, dy < 0 lo baja (mismo sentido en todas las plataformas). */
     fun scroll(dy: Int) = act { it.pointerScroll(dy) }
     fun toast(m: String) = act { it.toast(m) }
 
@@ -254,7 +430,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             while (true) {
                 val (x, y) = synchronized(this@MainViewModel) { (accDx to accDy).also { accDx = 0; accDy = 0 } }
                 if (x == 0 && y == 0) break
-                client?.pointerMove(x, y)
+                engine?.adapter?.pointerMove(x, y)
                 delay(16)
             }
         }
@@ -269,6 +445,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.Main) {
                 say(if (ok) "Señal de encendido enviada. Si no enciende, activa «Encender por Wi-Fi» en la TV." else "No se pudo enviar la señal")
             }
+            if (ok && session?.id == tv.id) { delay(6_000); engine?.nudge() }
         }
     }
 

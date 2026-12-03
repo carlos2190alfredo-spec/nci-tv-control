@@ -31,6 +31,8 @@ fun DevicesScreen(vm: MainViewModel) {
     var forgetting by remember { mutableStateOf<SavedTv?>(null) }
     var manualOpen by remember { mutableStateOf(false) }
     var manualIp by remember { mutableStateOf("") }
+    // Presencia en vivo: re-escaneo silencioso mientras esta pantalla está visible.
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(20_000); vm.scan(quiet = true) } }
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
@@ -59,7 +61,7 @@ fun DevicesScreen(vm: MainViewModel) {
                     Text("Encuentra tu televisor", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Nci.Pearl)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Conecta el teléfono al mismo Wi-Fi que la TV, enciéndela y vincúlala en un toque. Sin cuentas ni anuncios.",
+                        "LG, Samsung, Google TV, Chromecast, Fire TV, Roku y más. Conecta el teléfono al mismo Wi-Fi y vincula en un toque. Sin cuentas ni anuncios.",
                         color = Nci.Subtle, fontSize = 14.sp, lineHeight = 20.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                     Spacer(Modifier.height(16.dp))
@@ -69,12 +71,12 @@ fun DevicesScreen(vm: MainViewModel) {
         } else {
             SectionTitle("Mis televisores")
             saved.forEach { tv ->
-                val visible = found.any { it.id == tv.id || it.ip == tv.ip }
+                val visible = vm.isPresent(tv, found)
                 GlassCard(strong = true) {
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Tag(tv.brand.label.uppercase())
+                                Tag(tv.brand.label.uppercase(), brandColor(tv.brand))
                                 if (tv.isDefault) Tag("PRINCIPAL", Nci.Warn)
                             }
                             Text(tv.customName, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Nci.Pearl)
@@ -107,7 +109,8 @@ fun DevicesScreen(vm: MainViewModel) {
             if (scanning) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Nci.Electric)
             else if (saved.isNotEmpty() || found.isNotEmpty()) Text("Buscar de nuevo", color = Nci.Sky, fontSize = 13.sp, modifier = Modifier.tap(vm::scan))
         }
-        val fresh = found.filter { d -> saved.none { it.id == d.id } }
+        val fresh = found.filter { d -> saved.none { it.id == d.id || it.ip == d.ip } }
+            .sortedWith(compareByDescending<DiscoveredTv> { it.supported }.thenByDescending { it.protocol.priority })
         if (fresh.isEmpty() && !scanning && saved.isNotEmpty()) {
             Text("No hay televisores nuevos. Comprueba que la TV esté encendida y en tu mismo Wi-Fi.", color = Nci.Subtle, fontSize = 13.sp)
         }
@@ -115,10 +118,13 @@ fun DevicesScreen(vm: MainViewModel) {
             GlassCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Tag(d.brand.label.uppercase(), if (d.supported) Nci.Ice else Nci.Warn)
+                        Tag(d.brand.label.uppercase(), brandColor(d.brand))
                         Text(d.friendlyName, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Nci.Pearl)
                         Text(listOfNotNull(d.modelName, d.ip).joinToString(" · "), color = Nci.Subtle, fontSize = 12.sp)
-                        if (!d.supported) Text("Integración en camino", color = Nci.Warn, fontSize = 11.sp)
+                        if (!d.supported) Text(
+                            if (d.brand == TvBrand.APPLE_TV) "Detectado · control de Apple TV en desarrollo" else "Detectado · sin control disponible",
+                            color = Nci.Warn, fontSize = 11.sp,
+                        )
                     }
                     PrimaryButton("Vincular", { vm.pair(d) }, enabled = d.supported)
                 }

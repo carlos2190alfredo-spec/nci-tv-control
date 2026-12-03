@@ -36,6 +36,9 @@ import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
 
+    override fun onStart() { super.onStart(); vm.onAppForeground() }
+    override fun onStop() { vm.onAppBackground(); super.onStop() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(

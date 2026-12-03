@@ -9,3 +9,4 @@ dist/
 .kotlin/
 *.apk
 *.aab
+.claude/worktrees/

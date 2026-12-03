@@ -4,19 +4,56 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.wifi.WifiManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import java.net.DatagramSocket
+import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 
 /**
  * Enlaza el tráfico hacia el televisor a la red Wi-Fi/Ethernet aunque los datos móviles
- * sigan activos, y gestiona el MulticastLock necesario para SSDP.
+ * sigan activos, gestiona el MulticastLock (SSDP/mDNS) y avisa en tiempo real de cambios de red.
+ *
+ * Rendimiento: un único OkHttpClient por red (pool keep-alive compartido) en lugar de uno por
+ * llamada; las pulsaciones HTTP (Roku, Fire TV, Samsung REST) reutilizan la conexión abierta.
  */
 class LocalNetwork(context: Context) {
     private val app = context.applicationContext
     private val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val wifi = app.getSystemService(Context.WIFI_SERVICE) as WifiManager
     private var lock: WifiManager.MulticastLock? = null
+
+    private val pool = ConnectionPool(8, 2, TimeUnit.MINUTES)
+    @Volatile private var cached: Pair<Network?, OkHttpClient>? = null
+
+    private val _online = MutableStateFlow(localNetwork() != null)
+    /** true mientras haya Wi-Fi/Ethernet. Se actualiza al instante con el callback del sistema. */
+    val online: StateFlow<Boolean> = _online
+
+    /** Se incrementa cada vez que aparece una red local nueva (para reconectar de inmediato). */
+    private val _generation = MutableStateFlow(0)
+    val generation: StateFlow<Int> = _generation
+
+    init {
+        runCatching {
+            val req = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                .build()
+            cm.registerNetworkCallback(req, object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    cached = null; _online.value = true; _generation.value++
+                }
+                override fun onLost(network: Network) {
+                    cached = null; _online.value = localNetwork() != null
+                }
+            })
+        }
+    }
 
     @Suppress("DEPRECATION")
     fun localNetwork(): Network? = cm.allNetworks.firstOrNull {
@@ -26,17 +63,27 @@ class LocalNetwork(context: Context) {
 
     fun isOnLocalNetwork(): Boolean = localNetwork() != null
 
+    /** Fábrica de sockets TCP enlazada a la red local (para protocolos TLS crudos). */
+    fun socketFactory(): SocketFactory = localNetwork()?.socketFactory ?: SocketFactory.getDefault()
+
     fun httpClient(): OkHttpClient {
         val n = localNetwork()
-        return if (n != null) OkHttpClient.Builder().socketFactory(n.socketFactory).build() else OkHttpClient()
+        cached?.let { (net, client) -> if (net == n) return client }
+        val b = OkHttpClient.Builder()
+            .connectionPool(pool)
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false) // los toggles nunca se reintentan solos
+        if (n != null) b.socketFactory(n.socketFactory)
+        return b.build().also { cached = n to it }
     }
 
     fun bind(socket: DatagramSocket) { localNetwork()?.bindSocket(socket) }
 
     fun acquireMulticast() {
-        if (lock == null) lock = wifi.createMulticastLock("nci-ssdp").apply { setReferenceCounted(false) }
-        lock?.takeIf { !it.isHeld }?.acquire()
+        if (lock == null) lock = wifi.createMulticastLock("nci-discovery").apply { setReferenceCounted(true) }
+        runCatching { lock?.acquire() }
     }
 
-    fun releaseMulticast() { lock?.takeIf { it.isHeld }?.release() }
+    fun releaseMulticast() { runCatching { lock?.takeIf { it.isHeld }?.release() } }
 }

@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Iconos propios dibujados en vectores (no dependen de emojis ni de librerías de iconos). */
-enum class NciIcon { Power, Home, Back, Menu, Info, Volume, Mute, Play, Pause, Stop, Rewind, Forward, Plus, Minus, ChevUp, ChevDown, ChevLeft, ChevRight, Dots }
+enum class NciIcon { Power, Home, Back, Menu, Info, Volume, Mute, Play, Pause, Stop, Rewind, Forward, Plus, Minus, ChevUp, ChevDown, ChevLeft, ChevRight, Dots, Remote, Touch, Grid, Sliders, Joystick, Keyboard, Search, Gear, Refresh, Star, Wifi, Input }
 
 @Composable
 fun NciIconView(icon: NciIcon, tint: Color, modifier: Modifier = Modifier, size: Dp = 24.dp) {
@@ -76,5 +76,62 @@ fun DrawScope.drawNciIcon(icon: NciIcon, c: Color) {
         NciIcon.ChevLeft -> poly(15f, 6f, 8.5f, 12f, 15f, 18f)
         NciIcon.ChevRight -> poly(9f, 6f, 15.5f, 12f, 9f, 18f)
         NciIcon.Dots -> { for (x in listOf(5f, 12f, 19f)) drawCircle(c, 1.7f * u, p(x, 12f)) }
+        NciIcon.Remote -> {
+            drawRoundRect(c, p(7f, 2.5f), Size(10f * u, 19f * u), CornerRadius(4f * u), style = st)
+            drawCircle(c, 2.6f * u, p(12f, 8.5f), style = st)
+            drawCircle(c, 1.1f * u, p(12f, 14.5f)); drawCircle(c, 1.1f * u, p(12f, 18f))
+        }
+        NciIcon.Touch -> {
+            drawRoundRect(c, p(3f, 4f), Size(18f * u, 13f * u), CornerRadius(3f * u), style = st)
+            poly(9f, 20.5f, 15f, 20.5f)
+            drawCircle(c, 1.8f * u, p(12f, 10.5f))
+        }
+        NciIcon.Grid -> for (x in listOf(4f, 13.5f)) for (y in listOf(4f, 13.5f))
+            drawRoundRect(c, p(x, y), Size(6.5f * u, 6.5f * u), CornerRadius(2f * u), style = st)
+        NciIcon.Sliders -> {
+            poly(4f, 7f, 20f, 7f); poly(4f, 17f, 20f, 17f)
+            drawCircle(c, 2.4f * u, p(9f, 7f)); drawCircle(c, 2.4f * u, p(15f, 17f))
+        }
+        NciIcon.Joystick -> {
+            drawCircle(c, 8.5f * u, p(12f, 12f), style = st)
+            drawCircle(c, 3.6f * u, p(14f, 10f))
+        }
+        NciIcon.Keyboard -> {
+            drawRoundRect(c, p(2.5f, 6f), Size(19f * u, 12f * u), CornerRadius(2.5f * u), style = st)
+            for (x in listOf(6.5f, 10f, 13.5f, 17f)) drawCircle(c, 0.9f * u, p(x, 10f))
+            poly(8f, 14.5f, 16f, 14.5f)
+        }
+        NciIcon.Search -> { drawCircle(c, 6f * u, p(10.5f, 10.5f), style = st); poly(15f, 15f, 20f, 20f) }
+        NciIcon.Gear -> {
+            drawCircle(c, 3f * u, p(12f, 12f), style = st)
+            for (k in 0 until 8) {
+                val a = Math.toRadians(k * 45.0)
+                val cx = 12f + 7.5f * kotlin.math.cos(a).toFloat(); val cy = 12f + 7.5f * kotlin.math.sin(a).toFloat()
+                val ix = 12f + 5.2f * kotlin.math.cos(a).toFloat(); val iy = 12f + 5.2f * kotlin.math.sin(a).toFloat()
+                poly(ix, iy, cx, cy)
+            }
+            drawCircle(c, 5.6f * u, p(12f, 12f), style = Stroke(width = 1.6f * u))
+        }
+        NciIcon.Refresh -> {
+            drawArc(c, 30f, 290f, false, p(5f, 5f), Size(14f * u, 14f * u), style = st)
+            poly(19.5f, 4.5f, 19.5f, 9.5f, 14.5f, 9.5f)
+        }
+        NciIcon.Star -> {
+            val pts = (0 until 10).flatMap { k ->
+                val r = if (k % 2 == 0) 9f else 4f
+                val a = Math.toRadians(-90.0 + k * 36.0)
+                listOf(12f + r * kotlin.math.cos(a).toFloat(), 12.5f + r * kotlin.math.sin(a).toFloat())
+            }.toFloatArray()
+            poly(*pts, close = true, fill = true)
+        }
+        NciIcon.Wifi -> {
+            drawArc(c, -135f, 90f, false, p(2f, 6f), Size(20f * u, 20f * u), style = st)
+            drawArc(c, -135f, 90f, false, p(6f, 10f), Size(12f * u, 12f * u), style = st)
+            drawCircle(c, 1.5f * u, p(12f, 18.5f))
+        }
+        NciIcon.Input -> {
+            drawRoundRect(c, p(3f, 5f), Size(14f * u, 11f * u), CornerRadius(2.5f * u), style = st)
+            poly(12f, 19f, 21f, 19f, 21f, 10f); poly(18f, 16f, 21f, 19f)
+        }
     }
 }
