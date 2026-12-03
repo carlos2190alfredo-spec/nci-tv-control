@@ -64,6 +64,8 @@ class UpdateChecker(private val context: Context) {
         }
     }
 
+    fun wasNotified(v: String) = sp.getString("notified", null) == v
+    fun markNotified(v: String) = sp.edit().putString("notified", v).apply()
     fun isDismissed(v: String) = sp.getString("skip", null) == v
     fun dismiss(v: String) = sp.edit().putString("skip", v).apply()
 

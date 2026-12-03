@@ -1,4 +1,6 @@
 # Changelog
+## 0.3.1 — 2026-12-02
+- Aviso de nueva versión en segundo plano: comprobación cada ~6 h (solo con internet, también tras reiniciar) y notificación que abre la hoja de actualización.
 ## 0.3.0 — 2026-12-02
 - Video de bienvenida animado de 4 s con el logo NCI (Remotion, `media/intro/`); se puede saltar y desactivar.
 - Touchpad en tiempo real: sin pérdida de movimientos lentos, aceleración tipo portátil, TCP_NODELAY en todas las conexiones a la TV, envío cada 10 ms.

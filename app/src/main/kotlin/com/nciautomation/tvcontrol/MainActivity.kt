@@ -46,8 +46,33 @@ class MainActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); vm.onAppForeground() }
     override fun onStop() { vm.onAppBackground(); super.onStop() }
 
+    private val askNotifications = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleUpdateIntent(intent)
+    }
+
+    /** Toque en la notificación de «nueva versión»: abre la hoja de actualización. */
+    private fun handleUpdateIntent(i: android.content.Intent?) {
+        if (i?.getBooleanExtra(com.nciautomation.tvcontrol.update.UpdateJobService.EXTRA_OPEN_UPDATE, false) == true) {
+            i.removeExtra(com.nciautomation.tvcontrol.update.UpdateJobService.EXTRA_OPEN_UPDATE)
+            vm.updates.check(manual = true)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.nciautomation.tvcontrol.update.UpdateJobService.schedule(this)
+        // Permiso de notificaciones (Android 13+): se pide una sola vez, tras explicar el motivo en la hoja de actualización no hace falta:
+        // el sistema muestra su propio diálogo.
+        val sp = getSharedPreferences("nci_update", MODE_PRIVATE)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !com.nciautomation.tvcontrol.update.UpdateJobService.canNotify(this) && !sp.getBoolean("asked_notif", false)) {
+            sp.edit().putBoolean("asked_notif", true).apply()
+            window.decorView.postDelayed({ askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) }, 5_500)
+        }
+        handleUpdateIntent(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
