@@ -1,4 +1,6 @@
 # Changelog
+## 0.4.3 — 2026-12-03
+- **Corrige la descarga desde la app**: la verificación de firma del APK descargado rechazaba por error la actualización («no coincide con la app instalada») en algunos teléfonos. Ahora lee las firmas por los dos métodos de Android; la actualización descarga, verifica y abre el instalador. Probado de punta a punta en emulador.
 ## 0.4.2 — 2026-12-03
 - La ventana de actualización muestra las novedades en texto limpio (sin símbolos de Markdown) y mantiene los botones «Descargar e instalar» y «Cerrar» siempre visibles, también con el teléfono en horizontal.
 ## 0.4.1 — 2026-12-03

@@ -35,24 +35,26 @@ object ApkVerifier {
         return try {
             val own = pm.getPackageInfo(ctx.packageName, flags())
             val theirs = pm.getPackageArchiveInfo(apk.absolutePath, flags())
-                ?: return Verdict.Rejected("La verificación del archivo falló")
+                ?: return Verdict.Rejected("No se pudo leer el archivo descargado. Intenta de nuevo.")
             decide(
                 ctx.packageName, theirs.packageName, version(own), version(theirs), signers(own), signers(theirs),
             )
         } catch (_: Throwable) {
-            Verdict.Rejected("La verificación del archivo falló")
+            Verdict.Rejected("No se pudo verificar el archivo descargado. Intenta de nuevo.")
         }
     }
 
+    /** Pide a la vez las firmas modernas y las clásicas: `getPackageArchiveInfo` no rellena siempre las modernas. */
     @Suppress("DEPRECATION")
-    private fun flags() = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+    private fun flags() = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES else PackageManager.GET_SIGNATURES
 
     @Suppress("DEPRECATION")
     private fun version(i: PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) i.longVersionCode else i.versionCode.toLong()
 
     @Suppress("DEPRECATION")
     private fun signers(i: PackageInfo): Set<String> {
-        val sigs = if (Build.VERSION.SDK_INT >= 28) i.signingInfo?.apkContentsSigners else i.signatures
+        val modern = if (Build.VERSION.SDK_INT >= 28) i.signingInfo?.apkContentsSigners else null
+        val sigs = if (modern != null && modern.isNotEmpty()) modern else i.signatures
         return sigs.orEmpty().map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } }.toSet()
     }
 }
