@@ -26,12 +26,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.nciautomation.tvcontrol.core.RemoteKey
 import com.nciautomation.tvcontrol.ui.theme.Nci
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class PadMode { IDLE, MOVE, SCROLL }
+
+private const val DOUBLE_TAP_MS = 230L
+private const val PAGE_POINTER_UNITS = 13 // ×3 en la pestaña = 39, como el botón «Subir/Bajar»
+private const val PAGE_KEY_STEPS = 4
 
 /**
  * Superficie táctil universal.
@@ -54,6 +59,8 @@ fun TouchpadSurface(
     modifier: Modifier = Modifier,
 ) {
     val tick = rememberTick()
+    val scope = rememberCoroutineScope()
+    var pendingClick by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var touch by remember { mutableStateOf<Offset?>(null) }
     var mode by remember { mutableStateOf(PadMode.IDLE) }
     var lastUpTime by remember { mutableLongStateOf(0L) }
@@ -67,13 +74,15 @@ fun TouchpadSurface(
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(
             Modifier.weight(1f).fillMaxHeight().glass(RoundedCornerShape(30.dp), strong = true)
-                .semantics { contentDescription = "Touchpad. Dos dedos o doble toque y arrastrar para desplazar" }
+                .semantics { contentDescription = "Touchpad. Dos dedos, o doble toque arriba o abajo, o doble toque y arrastrar, para desplazar" }
                 .pointerInput(Unit) {
                     val stepPx = 44.dp.toPx()
                     val scrollStepPx = 56.dp.toPx()
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        val doubleTapDrag = down.uptimeMillis - lastUpTime < 320 && (down.position - lastUpPos).getDistance() < 80.dp.toPx()
+                        val doubleTapDrag = down.uptimeMillis - lastUpTime < DOUBLE_TAP_MS && (down.position - lastUpPos).getDistance() < 80.dp.toPx()
+                        // Un 2.º toque cancela el clic pendiente del 1.º: así el doble toque no «pulsa» nada en la TV.
+                        if (doubleTapDrag) { pendingClick?.cancel(); pendingClick = null }
                         touch = down.position
                         var m = if (doubleTapDrag) PadMode.SCROLL else PadMode.IDLE
                         mode = m
@@ -124,9 +133,20 @@ fun TouchpadSurface(
                             }
                         }
                         if (m == PadMode.IDLE && maxPointers == 1 && !doubleTapDrag) {
-                            onClick(); tick()
                             lastUpTime = upUptime; lastUpPos = down.position
-                        } else lastUpTime = 0L
+                            pendingClick = scope.launch { kotlinx.coroutines.delay(DOUBLE_TAP_MS); onClick(); tick() }
+                        } else {
+                            lastUpTime = 0L
+                            // Doble toque sin arrastrar: zona superior = subir una página, inferior = bajar.
+                            if (doubleTapDrag && travelled < viewConfiguration.touchSlop) {
+                                val h = size.height.toFloat()
+                                val dir = when { down.position.y < h * 0.4f -> 1; down.position.y > h * 0.6f -> -1; else -> 0 }
+                                if (dir != 0) {
+                                    tick()
+                                    if (hasPointer) onScroll(dir * PAGE_POINTER_UNITS) else repeat(PAGE_KEY_STEPS) { onScroll(dir) }
+                                }
+                            }
+                        }
                         touch = null; mode = PadMode.IDLE
                     }
                 },
@@ -147,7 +167,7 @@ fun TouchpadSurface(
             }
             if (touch == null) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(if (pointer) "Desliza para mover · toca para elegir" else "Desliza para navegar · toca para OK", color = Nci.Pearl.copy(alpha = 0.75f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text("Dos dedos o doble toque + arrastra: subir y bajar la pantalla", color = Nci.Subtle, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+                Text("Dos dedos · doble toque arriba/abajo · doble toque y arrastra: subir y bajar la pantalla", color = Nci.Subtle, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
             }
         }
         ScrollRail(Modifier.width(52.dp).fillMaxHeight(), pointer, natural = naturalScroll, onScroll = onScroll)

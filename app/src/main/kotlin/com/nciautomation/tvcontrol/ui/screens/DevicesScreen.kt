@@ -35,7 +35,7 @@ fun DevicesScreen(vm: MainViewModel) {
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(20_000); vm.scan(quiet = true) } }
 
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
             .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {

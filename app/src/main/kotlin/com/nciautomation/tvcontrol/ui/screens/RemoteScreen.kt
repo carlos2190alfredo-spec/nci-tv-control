@@ -50,7 +50,7 @@ fun RemoteScreen(vm: MainViewModel, tv: SavedTv?) {
     if (conn == ConnectionState.Connected) everConnected = true
 
     CompositionLocalProvider(LocalHapticsEnabled provides ui.haptics) {
-        Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             Column(Modifier.fillMaxSize()) {
                 Header(vm, tv, conn)
                 ReconnectBanner(conn)
