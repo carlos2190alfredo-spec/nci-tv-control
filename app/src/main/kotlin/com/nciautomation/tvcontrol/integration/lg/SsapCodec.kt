@@ -36,6 +36,9 @@ object SsapCodec {
         return o.toString()
     }
 
+    fun subscribe(id: String, uri: String): String =
+        JSONObject().put("type", "subscribe").put("id", id).put("uri", uri).toString()
+
     sealed interface Incoming {
         data class Registered(val clientKey: String) : Incoming
         data object PairingPrompt : Incoming

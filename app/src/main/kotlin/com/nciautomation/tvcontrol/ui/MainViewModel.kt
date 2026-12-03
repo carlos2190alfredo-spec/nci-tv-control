@@ -99,9 +99,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val clean = ip.trim()
         viewModelScope.launch {
             if (!LanGuard.isLocal(clean)) { say("Introduce una IP de tu red local (p. ej. 192.168.1.20)"); return@launch }
-            val brand = PortProbe.classify(clean)
-            if (brand == null) { say("No se encontró un televisor compatible en $clean"); return@launch }
-            val tv = DiscoveredTv("ip:$clean", clean, "Televisor $clean", null, null, brand)
+            val found = PortProbe.classify(clean)
+            if (found == null) { say("No se encontró un televisor compatible en $clean"); return@launch }
+            val tv = DiscoveredTv("ip:$clean", clean, "${found.first.label} $clean", null, null, found.first, protocol = found.second, source = "Manual")
             _discovered.value = _discovered.value.filterNot { it.ip == clean } + tv
         }
     }

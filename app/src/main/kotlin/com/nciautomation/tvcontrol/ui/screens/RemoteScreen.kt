@@ -44,6 +44,7 @@ fun RemoteScreen(vm: MainViewModel, tv: SavedTv?) {
                         ConnectionState.PairingRequired -> StatusPill("Vinculación requerida", Nci.Warn, pulse = true)
                         ConnectionState.Disconnected -> StatusPill("Desconectado", Nci.Subtle)
                         is ConnectionState.Failed -> StatusPill("Sin conexión", Nci.Danger)
+                        else -> StatusPill("Reconectando", Nci.Warn, pulse = true)
                     }
                 }
                 IconKey(NciIcon.Power, vm::powerOff, size = 46.dp, tint = Nci.Danger, description = "Apagar televisor")

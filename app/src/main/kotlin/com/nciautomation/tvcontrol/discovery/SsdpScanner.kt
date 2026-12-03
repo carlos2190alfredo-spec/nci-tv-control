@@ -85,10 +85,9 @@ class SsdpScanner(
                 }.getOrNull()
             }
         }
-        val brand = BrandDetector.detect(info?.manufacturer, r.server, r.st, r.usn)
+        val brand = BrandDetector.detect(info?.manufacturer, r.server, r.st, r.usn, info?.modelName)
         // Descarta dispositivos UPnP que no parecen televisores (impresoras, routers, etc.)
-        val isRenderer = r.st?.contains("MediaRenderer") == true || r.st?.contains("dial") == true
-        if (brand == TvBrand.UNKNOWN && !isRenderer) return null
+        if (brand == TvBrand.UNKNOWN) return null // impresoras, routers, NAS…
         val id = info?.udn ?: SsdpParser.udn(r.usn) ?: "ip:$ip"
         return DiscoveredTv(
             id = id, ip = ip,
@@ -97,6 +96,8 @@ class SsdpScanner(
             modelName = info?.modelNumber ?: info?.modelName,
             brand = brand,
             serverHeader = r.server,
+            protocol = BrandDetector.protocolFor(brand),
+            source = "SSDP",
         )
     }
 }

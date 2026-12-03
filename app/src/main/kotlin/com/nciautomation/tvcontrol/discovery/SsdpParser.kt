@@ -1,6 +1,7 @@
 package com.nciautomation.tvcontrol.discovery
 
 import com.nciautomation.tvcontrol.core.TvBrand
+import com.nciautomation.tvcontrol.core.TvProtocol
 
 object SsdpParser {
     data class Response(val st: String?, val usn: String?, val location: String?, val server: String?)
@@ -11,6 +12,7 @@ object SsdpParser {
         "urn:dial-multiscreen-org:service:dial:1",
         "roku:ecp",
         "urn:samsung.com:device:RemoteControlReceiver:1",
+        "urn:schemas-upnp-org:device:tvdevice:1",
     )
 
     fun mSearch(st: String, mx: Int = 2): String =
@@ -53,15 +55,31 @@ object UpnpDescription {
 }
 
 object BrandDetector {
-    fun detect(manufacturer: String?, server: String?, st: String?, usn: String?): TvBrand {
-        val all = listOfNotNull(manufacturer, server, st, usn).joinToString(" ").lowercase()
+    fun detect(manufacturer: String?, server: String?, st: String?, usn: String?, model: String? = null): TvBrand {
+        val all = listOfNotNull(manufacturer, server, st, usn, model).joinToString(" ").lowercase()
         return when {
             "lge-com" in all || "webos" in all || Regex("\\blg\\b|lg electronics").containsMatchIn(all) -> TvBrand.LG
-            "samsung" in all -> TvBrand.SAMSUNG
-            "sony" in all || "bravia" in all -> TvBrand.SONY
+            "samsung" in all || "tizen" in all -> TvBrand.SAMSUNG
             "roku" in all -> TvBrand.ROKU
+            "amazon" in all || "fire tv" in all || "firetv" in all || "aft" == model?.lowercase()?.take(3) -> TvBrand.FIRE_TV
+            "apple" in all -> TvBrand.APPLE_TV
+            "chromecast" in all && "google tv" !in all -> TvBrand.CHROMECAST
+            "sony" in all || "bravia" in all -> TvBrand.SONY
             "android" in all || "google" in all -> TvBrand.ANDROID_TV
             else -> TvBrand.UNKNOWN
         }
+    }
+
+    /** Protocolo de control por defecto para una plataforma detectada por SSDP. */
+    fun protocolFor(brand: TvBrand): TvProtocol = when (brand) {
+        TvBrand.LG -> TvProtocol.LG_SSAP
+        TvBrand.SAMSUNG -> TvProtocol.SAMSUNG_WS
+        TvBrand.ROKU -> TvProtocol.ROKU_ECP
+        TvBrand.FIRE_TV -> TvProtocol.FIRE_TV_REST
+        // Sony BRAVIA y la mayoría de TV con Google TV/Android TV integran el servicio remoto v2.
+        TvBrand.ANDROID_TV, TvBrand.SONY -> TvProtocol.ANDROID_TV_REMOTE
+        TvBrand.CHROMECAST -> TvProtocol.CAST_V2
+        TvBrand.APPLE_TV -> TvProtocol.APPLE_COMPANION
+        TvBrand.UNKNOWN -> TvProtocol.NONE
     }
 }

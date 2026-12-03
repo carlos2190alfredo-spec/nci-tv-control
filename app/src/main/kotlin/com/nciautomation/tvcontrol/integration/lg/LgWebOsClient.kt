@@ -58,6 +58,18 @@ class LgWebOsClient(
     private val _caps = MutableStateFlow(LgCapabilities.initial())
     override val capabilities: StateFlow<Map<String, Capability>> = _caps
 
+    override val features: Set<Feature> = setOf(
+        Feature.DPAD, Feature.NUMPAD, Feature.COLOR_KEYS, Feature.POINTER, Feature.SCROLL,
+        Feature.VOLUME_STEP, Feature.VOLUME_SET, Feature.VOLUME_READ, Feature.MUTE, Feature.CHANNELS,
+        Feature.MEDIA, Feature.POWER_OFF, Feature.APPS_LIST, Feature.APP_LAUNCH, Feature.FOREGROUND_APP,
+        Feature.INPUTS, Feature.TEXT, Feature.TOAST, Feature.INFO,
+    )
+
+    private val _liveVolume = MutableStateFlow<Pair<Int, Boolean>?>(null)
+    override val liveVolume: StateFlow<Pair<Int, Boolean>?> = _liveVolume
+    private val _liveForeground = MutableStateFlow<String?>(null)
+    override val liveForegroundApp: StateFlow<String?> = _liveForeground
+
     private val connectMutex = Mutex()
     private val pointerMutex = Mutex()
     private val seq = AtomicInteger()
@@ -107,7 +119,11 @@ class LgWebOsClient(
                         registered.complete(m.clientKey)
                     }
                     SsapCodec.Incoming.PairingPrompt -> _state.value = ConnectionState.PairingRequired
-                    is SsapCodec.Incoming.Response -> pending.remove(m.id)?.complete(m)
+                    is SsapCodec.Incoming.Response -> when (m.id) {
+                        SUB_VOLUME -> parseVolume(m.payload)?.let { _liveVolume.value = it }
+                        SUB_FOREGROUND -> _liveForeground.value = m.payload.optString("appId").ifEmpty { null }
+                        else -> pending.remove(m.id)?.complete(m)
+                    }
                     is SsapCodec.Incoming.Error -> {
                         val id = m.id
                         if (id == SsapCodec.REGISTER_ID) registered.completeExceptionally(PairingRejectedException(m.text))
@@ -134,6 +150,9 @@ class LgWebOsClient(
             activeClient = client
             activeEndpoint = ep
             _state.value = ConnectionState.Connected
+            // Empuje en tiempo real: la TV avisa cada cambio de volumen y de app activa.
+            ws.send(SsapCodec.subscribe(SUB_VOLUME, "ssap://audio/getVolume"))
+            ws.send(SsapCodec.subscribe(SUB_FOREGROUND, "ssap://com.webos.applicationManager/getForegroundAppInfo"))
             Result.success(Unit)
         } catch (e: TimeoutCancellationException) {
             ws.cancel()
@@ -287,16 +306,29 @@ class LgWebOsClient(
     override suspend fun volumeDown() = call("ssap://audio/volumeDown")
     override suspend fun setVolume(level: Int) = call("ssap://audio/setVolume", JSONObject().put("volume", level.coerceIn(0, 100)))
     override suspend fun setMute(mute: Boolean) = call("ssap://audio/setMute", JSONObject().put("mute", mute))
-    override suspend fun getVolume(): Result<Pair<Int, Boolean>> = request("ssap://audio/getVolume").map { p ->
+    override suspend fun getVolume(): Result<Pair<Int, Boolean>> = request("ssap://audio/getVolume").mapCatching { p ->
+        parseVolume(p) ?: throw IOException("volumen no informado")
+    }.onSuccess { _liveVolume.value = it }
+
+    private fun parseVolume(p: JSONObject): Pair<Int, Boolean>? {
         val vs = p.optJSONObject("volumeStatus")
         val v = vs?.optInt("volume", -1) ?: p.optInt("volume", -1)
-        val m = vs?.optBoolean("muteStatus", false) ?: p.optBoolean("muted", false)
-        v to m
+        if (v < 0) return null
+        val m = vs?.optBoolean("muteStatus", false) ?: p.optBoolean("mute", p.optBoolean("muted", false))
+        return v to m
     }
+
+    /** Latido: petición ligera; si el socket murió falla de inmediato. */
+    override suspend fun ping(): Result<Unit> =
+        if (socket == null) Result.failure(IOException("Sin conexión"))
+        else request("ssap://audio/getVolume").map { p ->
+            parseVolume(p)?.let { _liveVolume.value = it }
+        }
     override suspend fun channelUp() = call("ssap://tv/channelUp")
     override suspend fun channelDown() = call("ssap://tv/channelDown")
     override suspend fun media(action: MediaAction) = call(
         when (action) {
+            MediaAction.PLAY_PAUSE -> if (paused) "ssap://media.controls/play".also { paused = false } else "ssap://media.controls/pause".also { paused = true }
             MediaAction.PLAY -> "ssap://media.controls/play"
             MediaAction.PAUSE -> "ssap://media.controls/pause"
             MediaAction.STOP -> "ssap://media.controls/stop"
@@ -304,6 +336,7 @@ class LgWebOsClient(
             MediaAction.FAST_FORWARD -> "ssap://media.controls/fastForward"
         },
     )
+    @Volatile private var paused = false
     override suspend fun powerOff() = call("ssap://system/turnOff")
 
     override suspend fun listApps(): Result<List<TvApp>> =
@@ -369,6 +402,11 @@ class LgWebOsClient(
                 mac = mac,
             ),
         )
+    }
+
+    private companion object {
+        const val SUB_VOLUME = "sub_volume"
+        const val SUB_FOREGROUND = "sub_foreground"
     }
 
     private fun sha256Hex(b: ByteArray): String =
